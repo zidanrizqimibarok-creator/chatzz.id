@@ -18,7 +18,7 @@ const variablesGradlePath = path.join(androidDir, 'variables.gradle');
 const keystoreSrcPath = path.join(rootDir, 'scripts/lumo-signing.keystore');
 const keystoreDestPath = path.join(appDir, 'lumo-signing.keystore');
 
-console.log('--- Configuring Android for Lumo v1.6.1 ---');
+console.log('--- Configuring Android for Lumo v1.6.2 ---');
 
 // 1. Copy deterministic Lumo signing keystore so every APK update installs cleanly without signature conflict
 if (fs.existsSync(keystoreSrcPath) && fs.existsSync(appDir)) {
@@ -58,6 +58,8 @@ if (fs.existsSync(manifestPath)) {
     'android.permission.VIBRATE',
     'android.permission.POST_NOTIFICATIONS',
     'android.permission.RECEIVE_BOOT_COMPLETED',
+    'android.permission.USE_FULL_SCREEN_INTENT',
+    'android.permission.FOREGROUND_SERVICE',
     'android.permission.CAMERA',
     'android.permission.RECORD_AUDIO',
     'android.permission.MODIFY_AUDIO_SETTINGS',
@@ -134,11 +136,30 @@ if (fs.existsSync(stringsXmlPath)) {
   console.log('✓ strings.xml set app_name to "Lumo".');
 }
 
-// 5. Configure Version 1.6.1 (versionCode 161) + Release SigningConfig in android/app/build.gradle
+// 5. Configure Version 1.6.2 (versionCode 162) + Release SigningConfig in android/app/build.gradle
+const googleServicesDestPath = path.join(appDir, 'google-services.json');
+const rootGoogleServicesSrc = path.join(rootDir, 'google-services.json');
+if (fs.existsSync(rootGoogleServicesSrc) && fs.existsSync(appDir)) {
+  fs.copyFileSync(rootGoogleServicesSrc, googleServicesDestPath);
+  console.log('✓ Copied root google-services.json to android/app/google-services.json.');
+}
+const hasGoogleServicesJson = fs.existsSync(googleServicesDestPath);
+if (hasGoogleServicesJson && fs.existsSync(rootBuildGradlePath)) {
+  let rootGradle = fs.readFileSync(rootBuildGradlePath, 'utf8');
+  if (!rootGradle.includes('com.google.gms:google-services')) {
+    rootGradle = rootGradle.replace(
+      /(dependencies\s*\{)/,
+      '$1\n        classpath \'com.google.gms:google-services:4.4.2\''
+    );
+    fs.writeFileSync(rootBuildGradlePath, rootGradle, 'utf8');
+    console.log('✓ Added com.google.gms:google-services classpath to android/build.gradle.');
+  }
+}
+
 if (fs.existsSync(buildGradlePath)) {
   let gradle = fs.readFileSync(buildGradlePath, 'utf8');
-  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 161');
-  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.6.1"');
+  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 162');
+  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.6.2"');
 
   if (!gradle.includes('lumoSigning')) {
     const signingBlock = `    signingConfigs {
@@ -164,8 +185,13 @@ if (fs.existsSync(buildGradlePath)) {
     gradle = gradle.replace(/buildTypes\s*\{/, signingBlock);
   }
 
+  if (hasGoogleServicesJson && !gradle.includes('com.google.gms.google-services')) {
+    gradle += `\napply plugin: 'com.google.gms.google-services'\n`;
+    console.log('✓ Applied com.google.gms.google-services plugin in android/app/build.gradle.');
+  }
+
   fs.writeFileSync(buildGradlePath, gradle, 'utf8');
-  console.log('✓ build.gradle configured to Version 1.6.1 (versionCode 161) with release signing.');
+  console.log('✓ build.gradle configured to Version 1.6.2 (versionCode 162) with release signing.');
 }
 
 // 6. Add monochrome notification vector icon (ic_stat_lumo.xml) for Android notification bar

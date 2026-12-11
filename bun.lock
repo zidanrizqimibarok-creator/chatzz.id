@@ -11,6 +11,7 @@
         "@capacitor/cli": "^9.1.1",
         "@capacitor/core": "^9.1.1",
         "@capacitor/local-notifications": "^9.0.0",
+        "@capacitor/push-notifications": "^9.0.2",
         "@supabase/supabase-js": "^2.120.0",
         "@types/qrcode": "^1.5.6",
         "firebase": "^13.1.0",
@@ -86,6 +87,8 @@
     "@capacitor/core": ["@capacitor/core@9.1.1", "", { "dependencies": { "tslib": "^2.1.0" } }, "sha512-0gHa12oHr3CPG7MzzPY9psCKDJlcyCNNRE3PEJ7ZaiH+TZs9lZM8kve9p/sJM2YPGLSnOzCNUoCoJH2+JtZqzQ=="],
 
     "@capacitor/local-notifications": ["@capacitor/local-notifications@9.0.0", "", { "peerDependencies": { "@capacitor/core": ">=9.0.0" } }, "sha512-yWewzHPjC/RK6Uw/plFL94p5mUCS9is3SdEhBXnqBnq7VPyzzTq+IhUR28iFeEWNpQFMuvuN0rQF4WKBuMTeNw=="],
+
+    "@capacitor/push-notifications": ["@capacitor/push-notifications@9.0.2", "", { "peerDependencies": { "@capacitor/core": ">=9.0.0" } }, "sha512-OIQ84EOjeUSX8ioPu9cZ8X6sh2+phWrQ6oFt6U4/+VbhZwfvz5F+eZBol5hd6++P2P3/2N4iqwPNpGrA73X7XA=="],
 
     "@esbuild/aix-ppc64": ["@esbuild/aix-ppc64@0.21.5", "", { "os": "aix", "cpu": "ppc64" }, "sha512-1SDgH6ZSPTlggy1yI6+Dbkiz8xzpHJEVAlF/AM1tHPLsf5STom9rwtjE4hKAF20FfXXNTFqEYXyJNWh1GiZedQ=="],
 

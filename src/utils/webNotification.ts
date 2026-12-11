@@ -83,6 +83,17 @@ async function ensureNativeChannel(): Promise<void> {
       lightColor: '#0284c7',
       sound: 'default',
     });
+    await LocalNotifications.createChannel({
+      id: 'lumo_calls',
+      name: 'Panggilan Suara Lumo',
+      description: 'Notifikasi panggilan suara masuk prioritas tinggi',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+      lightColor: '#10b981',
+      sound: 'default',
+    });
     nativeChannelReady = true;
   } catch {}
 }
@@ -95,7 +106,9 @@ export async function initNotifications(): Promise<void> {
       nativeListenerAttached = true;
       try {
         LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
-          const extra = event.notification?.extra as { pin?: string; groupId?: string } | undefined;
+          const extra = event.notification?.extra as
+            | { pin?: string; groupId?: string; eventType?: string }
+            | undefined;
           if (extra && (extra.pin || extra.groupId)) {
             window.dispatchEvent(new CustomEvent('lumo-open-chat', { detail: extra }));
           }
@@ -106,13 +119,15 @@ export async function initNotifications(): Promise<void> {
     return;
   }
 
-  if (
-    typeof window !== 'undefined' &&
-    'Notification' in window &&
-    Notification.permission === 'granted' &&
-    'serviceWorker' in navigator
-  ) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+    if (window.isSecureContext) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'LUMO_NOTIF_CLICK' && event.data?.data) {
+        window.dispatchEvent(new CustomEvent('lumo-open-chat', { detail: event.data.data }));
+      }
+    });
   }
 }
 
@@ -362,6 +377,98 @@ export function showWebNotification(
         })
         .catch(() => {});
     }
+  }
+}
+
+export function showIncomingCallNotification(
+  callerName: string,
+  callerPin: string
+): void {
+  const CALL_NOTIF_ID = 990011;
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate([400, 200, 400, 200, 400]);
+    } catch {}
+  }
+
+  if (isNativeApp()) {
+    ensureNativeChannel()
+      .then(() =>
+        LocalNotifications.schedule({
+          notifications: [
+            {
+              id: CALL_NOTIF_ID,
+              title: `Panggilan Suara Masuk · ${callerName}`,
+              body: 'Ketuk untuk membuka Lumo dan mengangkat telepon',
+              channelId: 'lumo_calls',
+              smallIcon: 'ic_stat_lumo',
+              iconColor: '#10b981',
+              ongoing: true,
+              autoCancel: true,
+              extra: { pin: callerPin, eventType: 'WEBRTC_OFFER' },
+            },
+          ],
+        })
+      )
+      .catch(() => {});
+    return;
+  }
+
+  if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
+    return;
+  }
+
+  const title = `Panggilan Suara Masuk · ${callerName}`;
+  const body = 'Ketuk untuk membuka Lumo dan mengangkat telepon';
+  const tag = `lumo_call_${callerPin}`;
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (reg) {
+          return reg.showNotification(title, {
+            body,
+            icon: '/logo.png',
+            badge: '/logo.png',
+            tag,
+            requireInteraction: true,
+            data: { pin: callerPin, eventType: 'WEBRTC_OFFER' },
+          });
+        }
+        const n = new Notification(title, { body, icon: '/logo.png', tag, requireInteraction: true });
+        n.onclick = () => {
+          window.focus();
+          window.dispatchEvent(new CustomEvent('lumo-open-chat', { detail: { pin: callerPin } }));
+          n.close();
+        };
+        return undefined;
+      })
+      .catch(() => {});
+  } else {
+    try {
+      const n = new Notification(title, { body, icon: '/logo.png', tag, requireInteraction: true });
+      n.onclick = () => {
+        window.focus();
+        window.dispatchEvent(new CustomEvent('lumo-open-chat', { detail: { pin: callerPin } }));
+        n.close();
+      };
+    } catch {}
+  }
+}
+
+export function clearIncomingCallNotification(callerPin?: string): void {
+  const CALL_NOTIF_ID = 990011;
+  if (isNativeApp()) {
+    LocalNotifications.cancel({ notifications: [{ id: CALL_NOTIF_ID }] }).catch(() => {});
+    return;
+  }
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => reg?.getNotifications({ tag: callerPin ? `lumo_call_${callerPin}` : undefined }))
+      .then((list) => list?.forEach((n) => n.close()))
+      .catch(() => {});
   }
 }
 

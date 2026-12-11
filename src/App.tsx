@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import mqtt, { MqttClient } from 'mqtt';
 import { App as CapacitorApp } from '@capacitor/app';
-import type { Session } from '@supabase/supabase-js';
+import { Capacitor } from '@capacitor/core';
+import type { RealtimeChannel, Session } from '@supabase/supabase-js';
 import {
   Contact,
   Message,
@@ -33,6 +34,8 @@ import { GlobalChatScreen } from './components/GlobalChatScreen';
 import {
   initNotifications,
   showWebNotification,
+  showIncomingCallNotification,
+  clearIncomingCallNotification,
   startTitleBlink,
 } from './utils/webNotification';
 import {
@@ -56,6 +59,22 @@ import {
   signInWithGoogle,
   signOutGoogle,
 } from './lib/supabase';
+import {
+  hydrateCloudAccountData,
+  backfillLocalStateToCloud,
+  syncContactToCloud,
+  deleteContactFromCloud,
+  syncGroupToCloud,
+  deleteGroupFromCloud,
+  syncMessageToCloud,
+  enqueuePendingDelivery,
+  ackPendingDeliveries,
+} from './lib/cloudSync';
+import {
+  initBackgroundPush,
+  dispatchPushNotification,
+  PushRegistrationState,
+} from './lib/pushNotifications';
 import { LocalVaultAuthModal } from './components/LocalVault/LocalVaultAuthModal';
 import { DeviceTransferModal } from './components/LocalVault/DeviceTransferModal';
 import { EncryptedBackupModal } from './components/LocalVault/EncryptedBackupModal';
@@ -188,11 +207,14 @@ export default function App() {
   const [chatSyncTick, setChatSyncTick] = useState<number>(0);
   const bumpChatSync = useCallback(() => setChatSyncTick((t) => t + 1), []);
 
-  // MQTT Connection State & BroadcastChannel
+  // MQTT & Supabase Realtime Connection States
   const [mqttStatus, setMqttStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
+  const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
   const [mqttStatusText, setMqttStatusText] = useState<string>('Connecting WSS...');
   const [mqttReconnectNonce, setMqttReconnectNonce] = useState<number>(0);
+  const [pushState, setPushState] = useState<PushRegistrationState>('idle');
   const mqttClientRef = useRef<MqttClient | null>(null);
+  const supabasePresenceChannelRef = useRef<RealtimeChannel | null>(null);
   const globalBcRef = useRef<BroadcastChannel | null>(null);
   const processedMessageIdsRef = useRef<Set<string>>(new Set());
   const handledOAuthCodeRef = useRef<string>('');
@@ -629,6 +651,109 @@ export default function App() {
 
       await syncFromLocalVaultDB(synced.vaultSession);
 
+      // Register FCM / Web Push device token linked to Google account & Lumo PIN
+      initBackgroundPush(session.user.id, synced.profile.lumoPin)
+        .then((st) => {
+          if (active) setPushState(st);
+        })
+        .catch(() => {});
+
+      // Hydrate contacts, groups, chat history, and offline pending queue from Supabase Cloud
+      hydrateCloudAccountData(session.user.id, synced.profile.lumoPin)
+        .then((cloud) => {
+          if (!active) return;
+
+          if (cloud.contacts.length > 0) {
+            setContacts((prev) => {
+              const map = new Map<string, Contact>();
+              prev.forEach((c) => map.set(c.pin, c));
+              cloud.contacts.forEach((c) => {
+                const existing = map.get(c.pin);
+                map.set(
+                  c.pin,
+                  existing
+                    ? {
+                        ...c,
+                        ...existing,
+                        customNickname: existing.customNickname || c.customNickname,
+                        avatarUrl: existing.avatarUrl || c.avatarUrl,
+                        lastActivity: Math.max(existing.lastActivity || 0, c.lastActivity || 0),
+                      }
+                    : c
+                );
+              });
+              const merged = Array.from(map.values());
+              try {
+                localStorage.setItem('chatzz_user_contacts', JSON.stringify(merged));
+              } catch {}
+              return merged;
+            });
+          }
+
+          if (cloud.groups.length > 0) {
+            setGroups((prev) => {
+              const map = new Map<string, GroupRoom>();
+              prev.forEach((g) => map.set(g.id, g));
+              cloud.groups.forEach((g) => {
+                if (!map.has(g.id)) map.set(g.id, g);
+              });
+              const merged = Array.from(map.values());
+              try {
+                localStorage.setItem('chatzz_groups', JSON.stringify(merged));
+              } catch {}
+              return merged;
+            });
+          }
+
+          const convEntries = Object.entries(cloud.messagesByKey);
+          if (convEntries.length > 0) {
+            convEntries.forEach(([storageKey, cloudMsgs]) => {
+              try {
+                const localMsgs: Message[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
+                const merged: Message[] = [...localMsgs];
+                const seen = new Set(
+                  localMsgs.map((m) => m.id || `${m.sender}_${m.timestamp}`)
+                );
+                cloudMsgs.forEach((m) => {
+                  const uid = m.id || `${m.sender}_${m.timestamp}`;
+                  if (!seen.has(uid)) {
+                    merged.push(m);
+                    seen.add(uid);
+                  }
+                });
+                merged.sort((a, b) => a.timestamp - b.timestamp);
+                localStorage.setItem(storageKey, JSON.stringify(merged));
+              } catch {}
+            });
+            bumpChatSync();
+          }
+
+          if (cloud.pendingDeliveries.length > 0) {
+            const ackIds: string[] = [];
+            cloud.pendingDeliveries.forEach((row) => {
+              ackIds.push(row.id);
+              if (row.payload?.type === 'GROUP_CHAT' || row.event_type === 'GROUP_CHAT') {
+                callbacksRef.current.handleIncomingGroupMessage(
+                  `chatzz/group/${row.payload?.groupId || ''}/room`,
+                  row.payload
+                );
+              } else {
+                callbacksRef.current.handleIncomingMessage(row.payload);
+              }
+            });
+            void ackPendingDeliveries(ackIds);
+          }
+
+          // Backfill local-only items to cloud once merged
+          void backfillLocalStateToCloud(
+            session.user.id,
+            synced.profile.lumoPin,
+            stateRef.current.contacts,
+            stateRef.current.groups
+          );
+        })
+        .catch(() => {});
+
       if (synced.syncWarning) {
         pushLog(`Supabase Sync: ${synced.syncWarning}`);
       }
@@ -800,15 +925,29 @@ export default function App() {
     };
   }, [syncFromLocalVaultDB, pushLog]);
 
-  // Check URL query for ?addPin=... to automatically add contact when opening invite links
+  // Check URL query for ?addPin=... or ?openPin=... / ?openGroup=... from Service Worker notification clicks
   useEffect(() => {
     if (typeof window === 'undefined' || !myPin) return;
     try {
       const search = new URLSearchParams(window.location.search);
       const addPin = search.get('addPin');
+      const openPin = search.get('openPin');
+      const openGroup = search.get('openGroup');
+
       if (addPin && addPin.toUpperCase() !== myPin) {
         const cleanPin = addPin.toUpperCase().trim();
         handleAddContact(cleanPin);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } else if (openGroup) {
+        const targetGroup = stateRef.current.groups.find((g) => g.id === openGroup);
+        if (targetGroup) {
+          setIsGlobalOpen(false);
+          navAndBackRef.current.handleSelectGroup(targetGroup);
+        }
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } else if (openPin && openPin.toUpperCase() !== myPin) {
+        setIsGlobalOpen(false);
+        navAndBackRef.current.handleOpenOrAddPin(openPin.toUpperCase().trim());
         window.history.replaceState({}, document.title, window.location.pathname);
       }
     } catch {}
@@ -1387,6 +1526,7 @@ export default function App() {
 
   // Call Session Cleanup
   const closeCallSession = useCallback(() => {
+    clearIncomingCallNotification(callPartnerPinRef.current || undefined);
     if (callTimerRef.current) {
       clearInterval(callTimerRef.current);
       callTimerRef.current = null;
@@ -1420,16 +1560,26 @@ export default function App() {
       peerConnectionRef.current = pc;
 
       pc.onicecandidate = (event) => {
-        if (event.candidate && mqttClientRef.current?.connected) {
+        if (!event.candidate) return;
+        const icePayload = {
+          type: 'WEBRTC_ICE',
+          sender: myPin,
+          candidate: event.candidate,
+        };
+        if (mqttClientRef.current?.connected) {
           mqttClientRef.current.publish(
             `chatzz/user/${targetPin}/inbox`,
-            JSON.stringify({
-              type: 'WEBRTC_ICE',
-              sender: myPin,
-              candidate: event.candidate,
-            }),
+            JSON.stringify(icePayload),
             { qos: 1 }
           );
+        }
+        const sb = getSupabaseClient();
+        if (sb) {
+          void sb.channel(`lumo:inbox:${targetPin}`).send({
+            type: 'broadcast',
+            event: 'lumo_signal',
+            payload: icePayload,
+          });
         }
       };
 
@@ -1549,13 +1699,18 @@ export default function App() {
       }
 
       if (data.type === 'WEBRTC_OFFER') {
+        const callerName = data.senderName || `User_${data.sender.substring(2, 6)}`;
         callPartnerPinRef.current = data.sender;
         incomingOfferRef.current = data.offer;
-        setCallerTitle(data.senderName || `User_${data.sender.substring(2, 6)}`);
+        setCallerTitle(callerName);
         setCallerSubtitle(`Panggilan Masuk (ID: ${data.sender})`);
         setIsIncomingCall(true);
         setIsCallModalOpen(true);
         playMessageSound(currentNotifSound);
+        showIncomingCallNotification(callerName, data.sender);
+        if (typeof document !== 'undefined' && document.hidden) {
+          startTitleBlink(`Panggilan Masuk · ${callerName}`);
+        }
         return;
       }
 
@@ -1861,6 +2016,13 @@ export default function App() {
             payload: newMsg,
           }).catch(() => {});
           trackVaultChange('messages', 'create', newMsg.id || `msg_${newMsg.timestamp}_${partnerPin}`);
+          if (supabaseUserId) {
+            void syncMessageToCloud(supabaseUserId, storageKey, newMsg, {
+              senderPin: partnerPin,
+              recipientPin: currentPin,
+            });
+            void syncContactToCloud(supabaseUserId, currentPin, contactObj);
+          }
 
           if (currentActiveContactPin === partnerPin) {
             setIsPartnerTyping(false);
@@ -2164,6 +2326,12 @@ export default function App() {
             payload: newMsg,
           }).catch(() => {});
           trackVaultChange('messages', 'create', newMsg.id || `msg_grp_${groupId}_${newMsg.timestamp}`);
+          if (supabaseUserId) {
+            void syncMessageToCloud(supabaseUserId, storageKey, newMsg, {
+              senderPin: data.sender,
+              groupId,
+            });
+          }
 
           if (currentActiveGroup && currentActiveGroup.id === groupId) {
             setActiveGroupMessages((prev) =>
@@ -2519,7 +2687,13 @@ export default function App() {
         localStorage.setItem('chatzz_device_id', d);
         return d;
       })();
-    const clientId = 'lumo_' + myPin + '_' + savedDeviceId;
+    const clientId =
+      'lumo_' +
+      myPin +
+      '_' +
+      (Capacitor.isNativePlatform() ? 'apk' : 'web') +
+      '_' +
+      savedDeviceId;
     const client = mqtt.connect(brokerUrl, {
       clientId,
       keepalive: 15,
@@ -2549,11 +2723,9 @@ export default function App() {
       setMqttStatusText('Terhubung ke Jaringan Lumo');
       pushLog('Jaringan Lumo Terhubung Aman (Online)');
 
-      // Subscribe to personal inbox and multi-level persistent mailbox
+      // Subscribe to personal inbox and mailbox (avoid global presence/+ flood that slows down mobile)
       client.subscribe(`chatzz/user/${myPin}/inbox`, { qos: 1 });
-      client.subscribe(`chatzz/mailbox/${myPin}/+`, { qos: 1 });
       client.subscribe(`chatzz/mailbox/${myPin}/#`, { qos: 1 });
-      client.subscribe('chatzz/presence/+', { qos: 1 });
       client.subscribe('chatzz/center/control/broadcast', { qos: 0 });
       client.subscribe(`chatzz/center/control/${myPin}`, { qos: 0 });
       client.subscribe('chatzz/public/global_lounge', { qos: 1 });
@@ -2811,6 +2983,131 @@ export default function App() {
     };
   }, [myPin, vaultAccountId, supabaseUserId, isMaintenance, mqttReconnectNonce, pushLog]);
 
+  // Supabase Realtime Engine (WSS 443): Sub-second Presence, Instant Delivery, & Offline Queue Listener
+  useEffect(() => {
+    const sb = getSupabaseClient();
+    if (!sb || !supabaseUserId || !myPin || myPin === 'LV-NEW-USER' || isMaintenance) {
+      setRealtimeStatus('connecting');
+      return;
+    }
+
+    setRealtimeStatus('connecting');
+    const presenceChannel = sb.channel('lumo:presence', {
+      config: { presence: { key: myPin } },
+    });
+    supabasePresenceChannelRef.current = presenceChannel;
+
+    presenceChannel.on('presence', { event: 'sync' }, () => {
+      const state = presenceChannel.presenceState<any>();
+      const now = Date.now();
+      setOnlinePeers((prev) => {
+        const next = { ...prev };
+        const activePins = new Set<string>();
+        Object.entries(state).forEach(([key, metas]) => {
+          if (!key || key === myPin) return;
+          const meta = Array.isArray(metas) && metas.length > 0 ? metas[0] : null;
+          const peerStatus: Presence = (meta?.status as Presence) || 'online';
+          if (peerStatus === 'online') activePins.add(key);
+          next[key] = {
+            ...next[key],
+            name: meta?.name || next[key]?.name,
+            avatarUrl: meta?.avatarUrl || next[key]?.avatarUrl,
+            status: peerStatus,
+            lastSeen: now,
+            receivedAt: now,
+            lastPresenceTs: now,
+          };
+        });
+        return next;
+      });
+    });
+
+    presenceChannel.on('presence', { event: 'leave' }, ({ key }) => {
+      if (!key || key === myPin) return;
+      const now = Date.now();
+      setOnlinePeers((prev) => ({
+        ...prev,
+        [key]: {
+          ...prev[key],
+          status: 'offline',
+          lastSeen: now,
+          receivedAt: now,
+        },
+      }));
+    });
+
+    presenceChannel.subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        setRealtimeStatus('connected');
+        void presenceChannel.track({
+          pin: myPin,
+          name: stateRef.current.myName,
+          avatarUrl: stateRef.current.myAvatarUrl || '',
+          status: stateRef.current.shareOnlineStatus ? 'online' : 'hidden',
+          ts: Date.now(),
+        });
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        setRealtimeStatus('error');
+      }
+    });
+
+    const inboxChannel = sb
+      .channel(`lumo:inbox:${myPin}`)
+      .on('broadcast', { event: 'lumo_signal' }, ({ payload }) => {
+        if (!payload) return;
+        if (payload.type === 'GROUP_CHAT' || payload.type === 'GROUP_TYPING' || payload.type === 'GROUP_ACK_READ') {
+          callbacksRef.current.handleIncomingGroupMessage(
+            `chatzz/group/${payload.groupId || ''}/room`,
+            payload
+          );
+        } else {
+          callbacksRef.current.handleIncomingMessage(payload);
+        }
+      })
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'pending_deliveries',
+          filter: `recipient_pin=eq.${myPin}`,
+        },
+        (change) => {
+          const row = change.new as any;
+          if (!row?.payload) return;
+          if (row.event_type === 'GROUP_CHAT' || row.payload.type === 'GROUP_CHAT') {
+            callbacksRef.current.handleIncomingGroupMessage(
+              `chatzz/group/${row.payload.groupId || ''}/room`,
+              row.payload
+            );
+          } else {
+            callbacksRef.current.handleIncomingMessage(row.payload);
+          }
+          if (row.id) void ackPendingDeliveries([String(row.id)]);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabasePresenceChannelRef.current = null;
+      void sb.removeChannel(presenceChannel);
+      void sb.removeChannel(inboxChannel);
+    };
+  }, [myPin, supabaseUserId, isMaintenance]);
+
+  // Keep Supabase Realtime presence updated when shareOnlineStatus or name/avatar changes
+  useEffect(() => {
+    const ch = supabasePresenceChannelRef.current;
+    if (!ch || realtimeStatus !== 'connected' || !myPin) return;
+    void ch.track({
+      pin: myPin,
+      name: myName,
+      avatarUrl: myAvatarUrl || '',
+      status: shareOnlineStatus ? 'online' : 'hidden',
+      ts: Date.now(),
+    });
+  }, [myPin, myName, myAvatarUrl, shareOnlineStatus, realtimeStatus]);
+
   // Periodic Check for Scheduled Messages
   useEffect(() => {
     const interval = setInterval(() => {
@@ -2903,6 +3200,7 @@ export default function App() {
         localStorage.setItem('chatzz_user_contacts', JSON.stringify(updated));
         dbPut('contacts', nextContact).catch(() => {});
         trackVaultChange('contacts', 'update', pin);
+        if (supabaseUserId) void syncContactToCloud(supabaseUserId, myPin, nextContact);
         setIsAddModalOpen(false);
         showToast('Nama Kontak Diperbarui', `${pin} disimpan sebagai "${customName.trim()}".`);
         return;
@@ -2923,6 +3221,7 @@ export default function App() {
     localStorage.setItem('chatzz_user_contacts', JSON.stringify(updated));
     dbPut('contacts', newContact).catch(() => {});
     trackVaultChange('contacts', 'create', pin);
+    if (supabaseUserId) void syncContactToCloud(supabaseUserId, myPin, newContact);
     setIsAddModalOpen(false);
     showToast(
       'Kontak Disimpan',
@@ -2943,6 +3242,7 @@ export default function App() {
     localStorage.setItem('chatzz_user_contacts', JSON.stringify(updated));
     dbDelete('contacts', pin).catch(() => {});
     trackVaultChange('contacts', 'delete', pin);
+    if (supabaseUserId) void deleteContactFromCloud(supabaseUserId, pin);
     if (activeContactPin === pin) {
       setActiveContactPin(null);
     }
@@ -2956,6 +3256,7 @@ export default function App() {
       if (c.pin === pin) {
         const next = { ...c, isPinned: !c.isPinned };
         dbPut('contacts', next).catch(() => {});
+        if (supabaseUserId) void syncContactToCloud(supabaseUserId, myPin, next);
         return next;
       }
       return c;
@@ -2973,6 +3274,7 @@ export default function App() {
         nowMuted = !c.isMuted;
         const next = { ...c, isMuted: nowMuted };
         dbPut('contacts', next).catch(() => {});
+        if (supabaseUserId) void syncContactToCloud(supabaseUserId, myPin, next);
         return next;
       }
       return c;
@@ -2992,7 +3294,9 @@ export default function App() {
     const updated = groups.map((g) => {
       if (g.id === groupId) {
         nowMuted = !g.isMuted;
-        return { ...g, isMuted: nowMuted };
+        const next = { ...g, isMuted: nowMuted };
+        if (supabaseUserId) void syncGroupToCloud(supabaseUserId, next);
+        return next;
       }
       return g;
     });
@@ -3013,6 +3317,7 @@ export default function App() {
         wasArchived = !!c.isArchived;
         const next = { ...c, isArchived: !c.isArchived };
         dbPut('contacts', next).catch(() => {});
+        if (supabaseUserId) void syncContactToCloud(supabaseUserId, myPin, next);
         return next;
       }
       return c;
@@ -3408,16 +3713,18 @@ export default function App() {
     const updated = [...groups, newGroup];
     setGroups(updated);
     localStorage.setItem('chatzz_groups', JSON.stringify(updated));
+    if (supabaseUserId) void syncGroupToCloud(supabaseUserId, newGroup);
 
-    if (mqttClientRef.current?.connected) {
-      mqttClientRef.current.subscribe(`chatzz/group/${newGroup.id}/room`, { qos: 1 });
-      memberPins.forEach((targetPin) => {
-        const invitePayload = {
-          type: 'GROUP_INVITE',
-          group: newGroup,
-          invitedBy: myPin,
-          timestamp: Date.now(),
-        };
+    const sb = getSupabaseClient();
+    memberPins.forEach((targetPin) => {
+      const invitePayload = {
+        type: 'GROUP_INVITE',
+        group: newGroup,
+        invitedBy: myPin,
+        timestamp: Date.now(),
+      };
+      if (mqttClientRef.current?.connected) {
+        mqttClientRef.current.subscribe(`chatzz/group/${newGroup.id}/room`, { qos: 1 });
         mqttClientRef.current?.publish(
           `chatzz/user/${targetPin}/inbox`,
           JSON.stringify(invitePayload),
@@ -3428,8 +3735,16 @@ export default function App() {
           JSON.stringify(invitePayload),
           { qos: 1, retain: true }
         );
-      });
-    }
+      }
+      if (sb && supabaseUserId) {
+        void sb.channel(`lumo:inbox:${targetPin}`).send({
+          type: 'broadcast',
+          event: 'lumo_signal',
+          payload: invitePayload,
+        });
+        void enqueuePendingDelivery(supabaseUserId, myPin, targetPin, 'GROUP_INVITE', invitePayload);
+      }
+    });
 
     showToast('Grup Dibuat', `Grup ${name} berhasil dibuat dengan ${memberPins.length} anggota.`);
     setActiveContactPin(null);
@@ -3493,13 +3808,38 @@ export default function App() {
         }
       });
     }
+
+    const sb = getSupabaseClient();
+    activeGroup.members.forEach((memberPin) => {
+      if (memberPin === myPin) return;
+      if (sb) {
+        void sb.channel(`lumo:inbox:${memberPin}`).send({
+          type: 'broadcast',
+          event: 'lumo_signal',
+          payload,
+        });
+      }
+      if (supabaseUserId) {
+        void enqueuePendingDelivery(supabaseUserId, myPin, memberPin, 'GROUP_CHAT', payload);
+        void dispatchPushNotification({
+          recipientPin: memberPin,
+          senderPin: myPin,
+          senderName: `[${activeGroup.name}] ${myName}`,
+          eventType: 'GROUP_CHAT',
+          body: caption || text,
+          groupId: activeGroup.id,
+          timestamp: now,
+        });
+      }
+    });
+
     try {
       globalBcRef.current?.postMessage({ topic: 'group', groupId: activeGroup.id, data: payload });
     } catch {}
 
     bumpChatSync();
 
-    // Persist to LocalVault IndexedDB
+    // Persist to LocalVault IndexedDB & Cloud
     dbPut('messages', {
       id: msgId,
       conversationId: `group_${activeGroup.id}`,
@@ -3510,6 +3850,12 @@ export default function App() {
       status: 'S',
       payload: newMsg,
     }).catch(() => {});
+    if (supabaseUserId) {
+      void syncMessageToCloud(supabaseUserId, storageKey, newMsg, {
+        senderPin: myPin,
+        groupId: activeGroup.id,
+      });
+    }
     trackVaultChange('messages', 'create', msgId);
   };
 
@@ -3839,6 +4185,7 @@ export default function App() {
     const updated = groups.filter((g) => g.id !== groupId);
     setGroups(updated);
     localStorage.setItem('chatzz_groups', JSON.stringify(updated));
+    if (supabaseUserId) void deleteGroupFromCloud(supabaseUserId, groupId);
     if (activeGroup && activeGroup.id === groupId) {
       setActiveGroup(null);
       setActiveGroupMessages([]);
@@ -4160,34 +4507,56 @@ export default function App() {
       } catch {}
     }
 
-    if (!isBlocked && mqttClientRef.current?.connected) {
-      mqttClientRef.current.publish(`chatzz/user/${activeContactPin}/inbox`, JSON.stringify(payload), {
-        qos: 1,
-      });
-      mqttClientRef.current.publish(
-        `chatzz/mailbox/${activeContactPin}/msg_${now}_${myPin}`,
-        JSON.stringify(payload),
-        { qos: 1, retain: true }
-      );
-      mqttClientRef.current.publish(
-        `chatzz/mailbox/${activeContactPin}/latest_${myPin}`,
-        JSON.stringify(payload),
-        { qos: 1, retain: true }
-      );
-    } else if (!isBlocked && !mqttClientRef.current?.connected) {
-      try {
-        const outbox = JSON.parse(localStorage.getItem('chatzz_pending_outbox') || '[]');
-        outbox.push({ targetPin: activeContactPin, payload, now });
-        localStorage.setItem('chatzz_pending_outbox', JSON.stringify(outbox));
-        showToast('Tersimpan di Outbox', 'Pesan akan terkirim otomatis saat koneksi terhubung.');
-      } catch {}
+    if (!isBlocked) {
+      const sb = getSupabaseClient();
+      if (sb) {
+        void sb.channel(`lumo:inbox:${activeContactPin}`).send({
+          type: 'broadcast',
+          event: 'lumo_signal',
+          payload,
+        });
+      }
+      if (supabaseUserId) {
+        void enqueuePendingDelivery(supabaseUserId, myPin, activeContactPin, 'CHAT', payload);
+        void dispatchPushNotification({
+          recipientPin: activeContactPin,
+          senderPin: myPin,
+          senderName: myName,
+          eventType: 'CHAT',
+          body: caption || text,
+          timestamp: now,
+        });
+      }
+
+      if (mqttClientRef.current?.connected) {
+        mqttClientRef.current.publish(`chatzz/user/${activeContactPin}/inbox`, JSON.stringify(payload), {
+          qos: 1,
+        });
+        mqttClientRef.current.publish(
+          `chatzz/mailbox/${activeContactPin}/msg_${now}_${myPin}`,
+          JSON.stringify(payload),
+          { qos: 1, retain: true }
+        );
+        mqttClientRef.current.publish(
+          `chatzz/mailbox/${activeContactPin}/latest_${myPin}`,
+          JSON.stringify(payload),
+          { qos: 1, retain: true }
+        );
+      } else if (realtimeStatus !== 'connected') {
+        try {
+          const outbox = JSON.parse(localStorage.getItem('chatzz_pending_outbox') || '[]');
+          outbox.push({ targetPin: activeContactPin, payload, now });
+          localStorage.setItem('chatzz_pending_outbox', JSON.stringify(outbox));
+          showToast('Tersimpan di Outbox', 'Pesan akan terkirim otomatis saat koneksi terhubung.');
+        } catch {}
+      }
     } else if (isBlocked) {
       showToast('Gagal', 'Kontak diblokir (NS).');
     }
 
     bumpChatSync();
 
-    // Persist to LocalVault IndexedDB
+    // Persist to LocalVault IndexedDB & Cloud
     dbPut('messages', {
       id: msgId,
       conversationId: convKey,
@@ -4199,13 +4568,21 @@ export default function App() {
       payload: newMsg,
     }).catch(() => {});
     trackVaultChange('messages', 'create', msgId);
+    if (supabaseUserId) {
+      void syncMessageToCloud(supabaseUserId, storageKey, newMsg, {
+        senderPin: myPin,
+        recipientPin: activeContactPin,
+      });
+    }
 
     if (targetContact) {
+      const nextContact = { ...targetContact, lastActivity: now };
       const updated = contacts.map((c) =>
-        c.pin === activeContactPin ? { ...c, lastActivity: now } : c
+        c.pin === activeContactPin ? nextContact : c
       );
       setContacts(updated);
       localStorage.setItem('chatzz_user_contacts', JSON.stringify(updated));
+      if (supabaseUserId) void syncContactToCloud(supabaseUserId, myPin, nextContact);
     }
   };
 
@@ -4744,17 +5121,39 @@ export default function App() {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
+      const offerPayload = {
+        type: 'WEBRTC_OFFER',
+        sender: myPin,
+        senderName: myName,
+        offer,
+        timestamp: Date.now(),
+      };
       if (mqttClientRef.current?.connected) {
         mqttClientRef.current.publish(
           `chatzz/user/${activeContactPin}/inbox`,
-          JSON.stringify({
-            type: 'WEBRTC_OFFER',
-            sender: myPin,
-            senderName: myName,
-            offer,
-          }),
+          JSON.stringify(offerPayload),
           { qos: 1 }
         );
+      }
+      const sb = getSupabaseClient();
+      if (sb) {
+        void sb.channel(`lumo:inbox:${activeContactPin}`).send({
+          type: 'broadcast',
+          event: 'lumo_signal',
+          payload: offerPayload,
+        });
+      }
+      if (supabaseUserId) {
+        void enqueuePendingDelivery(supabaseUserId, myPin, activeContactPin, 'WEBRTC_OFFER', offerPayload);
+        void dispatchPushNotification({
+          recipientPin: activeContactPin,
+          senderPin: myPin,
+          senderName: myName,
+          eventType: 'WEBRTC_OFFER',
+          title: `Panggilan Suara Masuk · ${myName}`,
+          body: 'Ketuk untuk mengangkat telepon Lumo',
+          timestamp: Date.now(),
+        });
       }
     } catch {
       showToast('Panggilan Gagal', 'Akses mikrofon ditolak atau tidak tersedia.');
@@ -4764,6 +5163,7 @@ export default function App() {
 
   const handleAcceptCall = async () => {
     if (!callPartnerPinRef.current || !incomingOfferRef.current) return;
+    clearIncomingCallNotification(callPartnerPinRef.current);
     setIsIncomingCall(false);
     setCallerTitle('Terhubung');
     startCallTimer();
@@ -4778,16 +5178,25 @@ export default function App() {
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
+      const answerPayload = {
+        type: 'WEBRTC_ANSWER',
+        sender: myPin,
+        answer,
+      };
       if (mqttClientRef.current?.connected) {
         mqttClientRef.current.publish(
           `chatzz/user/${callPartnerPinRef.current}/inbox`,
-          JSON.stringify({
-            type: 'WEBRTC_ANSWER',
-            sender: myPin,
-            answer,
-          }),
+          JSON.stringify(answerPayload),
           { qos: 1 }
         );
+      }
+      const sb = getSupabaseClient();
+      if (sb) {
+        void sb.channel(`lumo:inbox:${callPartnerPinRef.current}`).send({
+          type: 'broadcast',
+          event: 'lumo_signal',
+          payload: answerPayload,
+        });
       }
     } catch {
       closeCallSession();
@@ -4795,23 +5204,45 @@ export default function App() {
   };
 
   const handleRejectCall = () => {
-    if (callPartnerPinRef.current && mqttClientRef.current?.connected) {
-      mqttClientRef.current.publish(
-        `chatzz/user/${callPartnerPinRef.current}/inbox`,
-        JSON.stringify({ type: 'CALL_END', sender: myPin }),
-        { qos: 1 }
-      );
+    const endPayload = { type: 'CALL_END', sender: myPin };
+    if (callPartnerPinRef.current) {
+      if (mqttClientRef.current?.connected) {
+        mqttClientRef.current.publish(
+          `chatzz/user/${callPartnerPinRef.current}/inbox`,
+          JSON.stringify(endPayload),
+          { qos: 1 }
+        );
+      }
+      const sb = getSupabaseClient();
+      if (sb) {
+        void sb.channel(`lumo:inbox:${callPartnerPinRef.current}`).send({
+          type: 'broadcast',
+          event: 'lumo_signal',
+          payload: endPayload,
+        });
+      }
     }
     closeCallSession();
   };
 
   const handleEndCall = () => {
-    if (callPartnerPinRef.current && mqttClientRef.current?.connected) {
-      mqttClientRef.current.publish(
-        `chatzz/user/${callPartnerPinRef.current}/inbox`,
-        JSON.stringify({ type: 'CALL_END', sender: myPin }),
-        { qos: 1 }
-      );
+    const endPayload = { type: 'CALL_END', sender: myPin };
+    if (callPartnerPinRef.current) {
+      if (mqttClientRef.current?.connected) {
+        mqttClientRef.current.publish(
+          `chatzz/user/${callPartnerPinRef.current}/inbox`,
+          JSON.stringify(endPayload),
+          { qos: 1 }
+        );
+      }
+      const sb = getSupabaseClient();
+      if (sb) {
+        void sb.channel(`lumo:inbox:${callPartnerPinRef.current}`).send({
+          type: 'broadcast',
+          event: 'lumo_signal',
+          payload: endPayload,
+        });
+      }
     }
     closeCallSession();
   };
@@ -4886,7 +5317,8 @@ export default function App() {
     ([pin, p]) => pin !== myPin && p.status === 'online'
   ).length;
   const totalOnlineCount =
-    onlinePeersCount + (mqttStatus === 'connected' && shareOnlineStatus ? 1 : 0);
+    onlinePeersCount +
+    ((mqttStatus === 'connected' || realtimeStatus === 'connected') && shareOnlineStatus ? 1 : 0);
 
   return (
     <>
@@ -4960,8 +5392,14 @@ export default function App() {
           avatarUrl={myAvatarUrl}
           className={activeContact || activeGroup || isGlobalOpen ? 'hidden md:flex' : 'flex'}
           isOnline={shareOnlineStatus ? myPresence === 'online' : false}
-          isConnected={mqttStatus === 'connected'}
-          mqttStatus={mqttStatus}
+          isConnected={mqttStatus === 'connected' || realtimeStatus === 'connected'}
+          mqttStatus={
+            mqttStatus === 'connected' || realtimeStatus === 'connected'
+              ? 'connected'
+              : mqttStatus === 'error' && realtimeStatus === 'error'
+              ? 'error'
+              : 'connecting'
+          }
           onlineCount={totalOnlineCount}
           isFullscreen={isFullscreen}
           onToggleFullscreen={handleToggleFullscreen}
@@ -5271,6 +5709,13 @@ export default function App() {
         avatarUrl={myAvatarUrl}
         googleEmail={googleProfile?.email || supabaseSession?.user?.email || ''}
         supabaseUuid={googleProfile?.uuid || supabaseSession?.user?.id || ''}
+        pushState={pushState}
+        onRefreshPush={async () => {
+          if (supabaseSession?.user?.id && myPin) {
+            const st = await initBackgroundPush(supabaseSession.user.id, myPin);
+            setPushState(st);
+          }
+        }}
         onClose={() => setIsToolsModalOpen(false)}
         onOpenProfile={() => {
           setIsToolsModalOpen(false);

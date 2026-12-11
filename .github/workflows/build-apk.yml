@@ -34,12 +34,28 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL || vars.SUPABASE_URL || secrets.SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_WEB_PUSH_VAPID_PUBLIC_KEY: ${{ vars.VITE_WEB_PUSH_VAPID_PUBLIC_KEY || secrets.VITE_WEB_PUSH_VAPID_PUBLIC_KEY }}
         run: npm run build
 
       - name: Create Android Project
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
+          fi
+
+      - name: Inject Optional Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            if echo "$GOOGLE_SERVICES_JSON" | grep -q '"project_info"'; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > android/app/google-services.json
+            fi
+            echo "✓ google-services.json injected into android/app/google-services.json"
+          else
+            echo "ℹ No GOOGLE_SERVICES_JSON secret set yet; building APK with local notifications + dual realtime."
           fi
 
       - name: Configure Android Permissions, OAuth Deep Link, Signing, SDK, Version & Lumo Icons
@@ -68,37 +84,37 @@ jobs:
             sleep 10
           done
           mkdir -p ../release-apk
-          cp app/build/outputs/apk/release/app-release.apk ../release-apk/Lumo-v1.6.1.apk || cp app/build/outputs/apk/release/app-release-unsigned.apk ../release-apk/Lumo-v1.6.1.apk
+          cp app/build/outputs/apk/release/app-release.apk ../release-apk/Lumo-v1.6.2.apk || cp app/build/outputs/apk/release/app-release-unsigned.apk ../release-apk/Lumo-v1.6.2.apk
           cd ..
 
       - name: Verify & Sign APK with v1, v2, and v3 Signatures
         run: |
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           echo "Using Android build-tools: $BUILD_TOOLS_DIR"
-          "$BUILD_TOOLS_DIR/zipalign" -f -v 4 release-apk/Lumo-v1.6.1.apk release-apk/Lumo-v1.6.1-aligned.apk
-          mv release-apk/Lumo-v1.6.1-aligned.apk release-apk/Lumo-v1.6.1.apk
-          "$BUILD_TOOLS_DIR/apksigner" sign --ks android/app/lumo-signing.keystore --ks-pass pass:lumo2026android --ks-key-alias lumokey --key-pass pass:lumo2026android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true release-apk/Lumo-v1.6.1.apk
-          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 release-apk/Lumo-v1.6.1.apk | tail -n 8
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs release-apk/Lumo-v1.6.1.apk
-          "$BUILD_TOOLS_DIR/aapt2" dump badging release-apk/Lumo-v1.6.1.apk | head -n 30
-          unzip -l release-apk/Lumo-v1.6.1.apk | grep -E "META-INF/.*\.(RSA|DSA|EC|SF|MF)" || true
-          cp release-apk/Lumo-v1.6.1.apk release-apk/Lumo-latest.apk
+          "$BUILD_TOOLS_DIR/zipalign" -f -v 4 release-apk/Lumo-v1.6.2.apk release-apk/Lumo-v1.6.2-aligned.apk
+          mv release-apk/Lumo-v1.6.2-aligned.apk release-apk/Lumo-v1.6.2.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign --ks android/app/lumo-signing.keystore --ks-pass pass:lumo2026android --ks-key-alias lumokey --key-pass pass:lumo2026android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true release-apk/Lumo-v1.6.2.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 release-apk/Lumo-v1.6.2.apk | tail -n 8
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs release-apk/Lumo-v1.6.2.apk
+          "$BUILD_TOOLS_DIR/aapt2" dump badging release-apk/Lumo-v1.6.2.apk | head -n 30
+          unzip -l release-apk/Lumo-v1.6.2.apk | grep -E "META-INF/.*\.(RSA|DSA|EC|SF|MF)" || true
+          cp release-apk/Lumo-v1.6.2.apk release-apk/Lumo-latest.apk
 
       - name: Upload Lumo APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Lumo-APK-v1.6.1
-          path: release-apk/Lumo-v1.6.1.apk
+          name: Lumo-APK-v1.6.2
+          path: release-apk/Lumo-v1.6.2.apk
           if-no-files-found: error
 
       - name: Publish Direct Download APK Release (Optional)
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.6.1
-          name: Lumo v1.6.1
+          tag_name: v1.6.2
+          name: Lumo v1.6.2
           files: |
-            release-apk/Lumo-v1.6.1.apk
+            release-apk/Lumo-v1.6.2.apk
             release-apk/Lumo-latest.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,8 +1,8 @@
 {
-  "version": "1.6.1",
-  "apkVersionCode": 161,
-  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.6.1.apk",
+  "version": "1.6.2",
+  "apkVersionCode": 162,
+  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.6.2.apk",
   "actionsUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/actions",
-  "notes": "Pembaruan Lumo v1.6.1: Perbaikan akurasi status Online/Offline real-time dan perbaikan konfigurasi Supabase untuk akses Web.",
-  "timestamp": 1765450000000
+  "notes": "Lumo v1.6.2: Koneksi instan dual-engine Supabase Realtime (anti Menghubungkan terus), sinkronisasi kontak/grup/chat ke akun Google, notifikasi panggilan telepon masuk, serta integrasi FCM & Service Worker.",
+  "timestamp": 1765454000000
 }

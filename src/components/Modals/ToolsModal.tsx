@@ -10,6 +10,7 @@ import {
 } from '../../utils/webNotification';
 import { playMessageSound } from '../../utils/sound';
 import { LUMO_APP_VERSION } from '../../config/version';
+import type { PushRegistrationState } from '../../lib/pushNotifications';
 import type { UpdateCheckStatus } from './InAppUpdateModal';
 
 interface Props {
@@ -25,6 +26,8 @@ interface Props {
   avatarUrl?: string;
   googleEmail?: string;
   supabaseUuid?: string;
+  pushState?: PushRegistrationState;
+  onRefreshPush?: () => Promise<void> | void;
   onClose: () => void;
   onSelectTheme: (theme: AppTheme) => void;
   onToggleShareOnlineStatus?: (val: boolean) => void;
@@ -60,6 +63,8 @@ export const ToolsModal: React.FC<Props> = ({
   avatarUrl,
   googleEmail,
   supabaseUuid,
+  pushState = 'idle',
+  onRefreshPush,
   onClose,
   onSelectTheme,
   onToggleShareOnlineStatus,
@@ -110,13 +115,14 @@ export const ToolsModal: React.FC<Props> = ({
   if (!isOpen) return null;
 
   const handleRequestNotif = () => {
-    requestNotificationPermissionDetailed().then((res) => {
+    requestNotificationPermissionDetailed().then(async (res) => {
       setNotifPermission(res.permission);
       setNotifFeedback(res.message);
       if (res.granted) {
+        await onRefreshPush?.();
         showWebNotification(
           'Notifikasi Lumo Aktif',
-          'Anda akan menerima pemberitahuan saat ada pesan baru masuk!'
+          'Anda akan menerima pemberitahuan saat ada pesan & panggilan masuk!'
         );
         playMessageSound('lumo-chime');
       }
@@ -232,9 +238,14 @@ export const ToolsModal: React.FC<Props> = ({
                   ) : (
                     <p className="text-xs opacity-75 truncate mt-0.5">{accountStatus}</p>
                   )}
-                  <div className="flex items-center gap-2 mt-1 text-[11px] font-mono text-sky-600 font-semibold">
+                  <div className="flex items-center flex-wrap gap-2 mt-1 text-[11px] font-mono text-sky-600 font-semibold">
                     <span>PIN: {accountId || '--------'}</span>
-                    {supabaseUuid && (
+                    {googleEmail && (
+                      <span className="text-[10px] font-sans text-emerald-600 font-bold">
+                        · Cloud Sync Aktif
+                      </span>
+                    )}
+                    {supabaseUuid && !googleEmail && (
                       <span className="opacity-55 truncate max-w-[110px]" title={supabaseUuid}>
                         · {supabaseUuid.slice(0, 8)}
                       </span>
@@ -678,6 +689,34 @@ export const ToolsModal: React.FC<Props> = ({
                   >
                     {notifPermission === 'granted' ? 'Uji Notif ✓' : 'Izinkan'}
                   </button>
+                </div>
+
+                <div className="rounded-[18px] bg-slate-500/8 px-3 py-2.5 text-[11px] leading-relaxed">
+                  <div className="font-bold text-slate-700 dark:text-slate-200">
+                    Status Push Background &amp; Panggilan:{' '}
+                    <span
+                      className={
+                        pushState === 'active_fcm' || pushState === 'active_web'
+                          ? 'text-emerald-600'
+                          : pushState === 'needs_firebase_config'
+                          ? 'text-amber-600'
+                          : 'text-sky-600'
+                      }
+                    >
+                      {pushState === 'active_fcm'
+                        ? 'FCM Android Aktif'
+                        : pushState === 'active_web'
+                        ? 'Web Service Worker Aktif'
+                        : pushState === 'needs_firebase_config'
+                        ? 'Siap (Perlu google-services.json Firebase)'
+                        : pushState === 'needs_permission'
+                        ? 'Menunggu Izin Notifikasi'
+                        : 'Siap'}
+                    </span>
+                  </div>
+                  <p className="opacity-70 mt-0.5">
+                    Pesan &amp; panggilan suara masuk tetap tersinkron ke akun Google dan memicu notifikasi instan saat aplikasi aktif atau di latar belakang.
+                  </p>
                 </div>
 
                 {notifFeedback && (
