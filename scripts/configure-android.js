@@ -13,6 +13,7 @@ const resPath = path.join(appDir, 'src/main/res');
 const logoPath = path.join(rootDir, 'public/logo.png');
 const stringsXmlPath = path.join(resPath, 'values/strings.xml');
 const buildGradlePath = path.join(appDir, 'build.gradle');
+const rootBuildGradlePath = path.join(androidDir, 'build.gradle');
 const variablesGradlePath = path.join(androidDir, 'variables.gradle');
 const keystoreSrcPath = path.join(rootDir, 'scripts/lumo-signing.keystore');
 const keystoreDestPath = path.join(appDir, 'lumo-signing.keystore');
@@ -31,6 +32,19 @@ if (fs.existsSync(variablesGradlePath)) {
   varsGradle = varsGradle.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
   fs.writeFileSync(variablesGradlePath, varsGradle, 'utf8');
   console.log('✓ variables.gradle set minSdkVersion = 26 (compatible with modern Android 15/16).');
+}
+
+// 2b. Add Google Maven Central mirror in root android/build.gradle to avoid repo.maven.apache.org 429 rate limits
+if (fs.existsSync(rootBuildGradlePath)) {
+  let rootGradle = fs.readFileSync(rootBuildGradlePath, 'utf8');
+  if (!rootGradle.includes('maven-central.storage-download.googleapis.com')) {
+    rootGradle = rootGradle.replace(
+      /mavenCentral\(\)/g,
+      'maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n        mavenCentral()'
+    );
+    fs.writeFileSync(rootBuildGradlePath, rootGradle, 'utf8');
+    console.log('✓ android/build.gradle configured with Google Maven Central mirror.');
+  }
 }
 
 // 3. Android Manifest permissions, hardware acceleration & features
