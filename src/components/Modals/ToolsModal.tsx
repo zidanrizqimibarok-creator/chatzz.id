@@ -23,6 +23,8 @@ interface Props {
   accountName?: string;
   accountStatus?: string;
   avatarUrl?: string;
+  googleEmail?: string;
+  supabaseUuid?: string;
   onClose: () => void;
   onSelectTheme: (theme: AppTheme) => void;
   onToggleShareOnlineStatus?: (val: boolean) => void;
@@ -42,6 +44,7 @@ interface Props {
   onOpenDeviceTransfer?: () => void;
   onOpenEncryptedBackup?: () => void;
   onViewRecoveryKey?: () => void;
+  onSignOut?: () => void;
 }
 
 export const ToolsModal: React.FC<Props> = ({
@@ -55,6 +58,8 @@ export const ToolsModal: React.FC<Props> = ({
   accountName = 'Lumo User',
   accountStatus = 'Tersedia di Lumo',
   avatarUrl,
+  googleEmail,
+  supabaseUuid,
   onClose,
   onSelectTheme,
   onToggleShareOnlineStatus,
@@ -74,6 +79,7 @@ export const ToolsModal: React.FC<Props> = ({
   onOpenDeviceTransfer,
   onOpenEncryptedBackup,
   onViewRecoveryKey,
+  onSignOut,
 }) => {
   const [notifPermission, setNotifPermission] = useState<NotificationStatusKind>(() => getNotificationStatus());
   const [notifFeedback, setNotifFeedback] = useState<string>('');
@@ -185,7 +191,7 @@ export const ToolsModal: React.FC<Props> = ({
                   : 'Pengaturan Lumo'}
               </h3>
               <p className="text-[11px] opacity-65">
-                {activeSubView === 'main' ? 'WhatsApp / Telegram Style Settings' : 'Sesuaikan preferensi Anda'}
+                {activeSubView === 'main' ? 'Pengaturan akun, tampilan & obrolan' : 'Sesuaikan preferensi Anda'}
               </p>
             </div>
           </div>
@@ -201,7 +207,7 @@ export const ToolsModal: React.FC<Props> = ({
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {activeSubView === 'main' && (
             <>
-              {/* WhatsApp / Telegram Profile Header Card */}
+              {/* Profile Header Card */}
               <div
                 onClick={onOpenProfile}
                 className="jelly-glass rounded-[28px] p-4 flex items-center gap-3.5 cursor-pointer hover:brightness-105 transition jelly-press shadow-sm"
@@ -219,10 +225,20 @@ export const ToolsModal: React.FC<Props> = ({
 
                 <div className="flex-1 min-w-0">
                   <h4 className="font-bold text-[15px] truncate">{accountName}</h4>
-                  <p className="text-xs opacity-75 truncate mt-0.5">{accountStatus}</p>
-                  <div className="flex items-center gap-1.5 mt-1 text-[11px] font-mono text-sky-600 font-semibold">
+                  {googleEmail ? (
+                    <p className="text-xs text-sky-600 dark:text-sky-400 truncate mt-0.5 font-medium">
+                      {googleEmail}
+                    </p>
+                  ) : (
+                    <p className="text-xs opacity-75 truncate mt-0.5">{accountStatus}</p>
+                  )}
+                  <div className="flex items-center gap-2 mt-1 text-[11px] font-mono text-sky-600 font-semibold">
                     <span>PIN: {accountId || '--------'}</span>
-                    <i className="fa-solid fa-qrcode text-[10px]"></i>
+                    {supabaseUuid && (
+                      <span className="opacity-55 truncate max-w-[110px]" title={supabaseUuid}>
+                        · {supabaseUuid.slice(0, 8)}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -437,7 +453,7 @@ export const ToolsModal: React.FC<Props> = ({
                       className="w-full px-4 py-3.5 text-left flex items-center justify-between hover:bg-white/30 transition cursor-pointer"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-slate-500/15 text-slate-700 dark:text-slate-300 flex items-center justify-center text-sm shadow-xs">
+                        <div className="w-9 h-9 rounded-full bg-slate-500/15 text-slate-600 flex items-center justify-center text-sm shadow-xs">
                           <i className="fa-solid fa-terminal"></i>
                         </div>
                         <div>
@@ -462,7 +478,7 @@ export const ToolsModal: React.FC<Props> = ({
                           <i className="fa-solid fa-cloud-arrow-down"></i>
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          <div className="text-xs font-semibold">
                             Pembaruan Lumo (v{LUMO_APP_VERSION})
                           </div>
                           <div className="text-[11px] opacity-65 truncate">
@@ -505,14 +521,27 @@ export const ToolsModal: React.FC<Props> = ({
                   </div>
                 </div>
 
-                {/* Clear Cache Button */}
-                <button
-                  type="button"
-                  onClick={onClearCache}
-                  className="w-full py-3.5 rounded-[24px] bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 text-xs font-bold transition cursor-pointer"
-                >
-                  Bersihkan Cache &amp; Riwayat Lokal
-                </button>
+                {/* Clear Cache & Sign Out Actions */}
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={onClearCache}
+                    className="w-full min-h-[44px] py-3.5 rounded-[24px] bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 text-xs font-bold transition cursor-pointer"
+                  >
+                    Bersihkan Cache &amp; Riwayat Lokal
+                  </button>
+
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="w-full min-h-[44px] py-3.5 rounded-[24px] jelly-glass hover:bg-rose-500/10 text-rose-600 text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <i className="fa-solid fa-right-from-bracket text-xs"></i>
+                      <span>Keluar dari Akun Google</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </>
           )}

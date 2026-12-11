@@ -31,6 +31,9 @@ jobs:
         run: npm install
 
       - name: Build Web Application
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL || vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
 
       - name: Create Android Project
@@ -39,7 +42,7 @@ jobs:
             npx cap add android
           fi
 
-      - name: Configure Android Permissions, Signing, SDK, Version & Lumo Icons
+      - name: Configure Android Permissions, OAuth Deep Link, Signing, SDK, Version & Lumo Icons
         run: node scripts/configure-android.js
 
       - name: Sync Web Assets to Android
@@ -52,37 +55,37 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           mkdir -p ../release-apk
-          cp app/build/outputs/apk/release/app-release.apk ../release-apk/Lumo-v1.3.5.apk || cp app/build/outputs/apk/release/app-release-unsigned.apk ../release-apk/Lumo-v1.3.5.apk
+          cp app/build/outputs/apk/release/app-release.apk ../release-apk/Lumo-v1.6.apk || cp app/build/outputs/apk/release/app-release-unsigned.apk ../release-apk/Lumo-v1.6.apk
           cd ..
 
       - name: Verify & Sign APK with v1, v2, and v3 Signatures
         run: |
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           echo "Using Android build-tools: $BUILD_TOOLS_DIR"
-          "$BUILD_TOOLS_DIR/zipalign" -f -v 4 release-apk/Lumo-v1.3.5.apk release-apk/Lumo-v1.3.5-aligned.apk
-          mv release-apk/Lumo-v1.3.5-aligned.apk release-apk/Lumo-v1.3.5.apk
-          "$BUILD_TOOLS_DIR/apksigner" sign --ks android/app/lumo-signing.keystore --ks-pass pass:lumo2026android --ks-key-alias lumokey --key-pass pass:lumo2026android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true release-apk/Lumo-v1.3.5.apk
-          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 release-apk/Lumo-v1.3.5.apk | tail -n 8
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs release-apk/Lumo-v1.3.5.apk
-          "$BUILD_TOOLS_DIR/aapt2" dump badging release-apk/Lumo-v1.3.5.apk | head -n 30
-          unzip -l release-apk/Lumo-v1.3.5.apk | grep -E "META-INF/.*\.(RSA|DSA|EC|SF|MF)" || true
-          cp release-apk/Lumo-v1.3.5.apk release-apk/Lumo-latest.apk
+          "$BUILD_TOOLS_DIR/zipalign" -f -v 4 release-apk/Lumo-v1.6.apk release-apk/Lumo-v1.6-aligned.apk
+          mv release-apk/Lumo-v1.6-aligned.apk release-apk/Lumo-v1.6.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign --ks android/app/lumo-signing.keystore --ks-pass pass:lumo2026android --ks-key-alias lumokey --key-pass pass:lumo2026android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true release-apk/Lumo-v1.6.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 release-apk/Lumo-v1.6.apk | tail -n 8
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs release-apk/Lumo-v1.6.apk
+          "$BUILD_TOOLS_DIR/aapt2" dump badging release-apk/Lumo-v1.6.apk | head -n 30
+          unzip -l release-apk/Lumo-v1.6.apk | grep -E "META-INF/.*\.(RSA|DSA|EC|SF|MF)" || true
+          cp release-apk/Lumo-v1.6.apk release-apk/Lumo-latest.apk
 
       - name: Upload Lumo APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Lumo-APK-v1.3.5
-          path: release-apk/Lumo-v1.3.5.apk
+          name: Lumo-APK-v1.6
+          path: release-apk/Lumo-v1.6.apk
           if-no-files-found: error
 
       - name: Publish Direct Download APK Release (Optional)
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.5
-          name: Lumo v1.3.5
+          tag_name: v1.6
+          name: Lumo v1.6
           files: |
-            release-apk/Lumo-v1.3.5.apk
+            release-apk/Lumo-v1.6.apk
             release-apk/Lumo-latest.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

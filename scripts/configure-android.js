@@ -17,7 +17,7 @@ const variablesGradlePath = path.join(androidDir, 'variables.gradle');
 const keystoreSrcPath = path.join(rootDir, 'scripts/lumo-signing.keystore');
 const keystoreDestPath = path.join(appDir, 'lumo-signing.keystore');
 
-console.log('--- Configuring Android for Lumo v1.3.5 ---');
+console.log('--- Configuring Android for Lumo v1.6 ---');
 
 // 1. Copy deterministic Lumo signing keystore so every APK update installs cleanly without signature conflict
 if (fs.existsSync(keystoreSrcPath) && fs.existsSync(appDir)) {
@@ -83,8 +83,24 @@ if (fs.existsSync(manifestPath)) {
   if (addedPerms) {
     manifest = manifest.replace('</manifest>', `${addedPerms}</manifest>`);
   }
+
+  // Register Google OAuth deep-link callback (id.lumo.app://login-callback) on MainActivity
+  if (!manifest.includes('android:scheme="id.lumo.app"')) {
+    const oauthIntentFilter = `
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="id.lumo.app" android:host="login-callback" />
+            </intent-filter>`;
+    if (manifest.includes('</activity>')) {
+      manifest = manifest.replace('</activity>', `${oauthIntentFilter}\n        </activity>`);
+      console.log('✓ Added OAuth deep-link intent-filter (id.lumo.app://login-callback) to AndroidManifest.xml.');
+    }
+  }
+
   fs.writeFileSync(manifestPath, manifest, 'utf8');
-  console.log('✓ AndroidManifest.xml updated with notifications, background wake, camera, audio & GPU acceleration.');
+  console.log('✓ AndroidManifest.xml updated with notifications, OAuth deep-link, background wake, camera, audio & GPU acceleration.');
 } else {
   console.log('! AndroidManifest.xml not found yet (will be created by cap add android).');
 }
@@ -104,11 +120,11 @@ if (fs.existsSync(stringsXmlPath)) {
   console.log('✓ strings.xml set app_name to "Lumo".');
 }
 
-// 5. Configure Version 1.3.5 (versionCode 135) + Release SigningConfig in android/app/build.gradle
+// 5. Configure Version 1.6 (versionCode 160) + Release SigningConfig in android/app/build.gradle
 if (fs.existsSync(buildGradlePath)) {
   let gradle = fs.readFileSync(buildGradlePath, 'utf8');
-  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 135');
-  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.3.5"');
+  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 160');
+  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.6"');
 
   if (!gradle.includes('lumoSigning')) {
     const signingBlock = `    signingConfigs {
@@ -135,7 +151,7 @@ if (fs.existsSync(buildGradlePath)) {
   }
 
   fs.writeFileSync(buildGradlePath, gradle, 'utf8');
-  console.log('✓ build.gradle configured to Version 1.3.5 (versionCode 135) with release signing.');
+  console.log('✓ build.gradle configured to Version 1.6 (versionCode 160) with release signing.');
 }
 
 // 6. Add monochrome notification vector icon (ic_stat_lumo.xml) for Android notification bar

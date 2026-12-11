@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import mqtt, { MqttClient } from 'mqtt';
 import { App as CapacitorApp } from '@capacitor/app';
+import type { Session } from '@supabase/supabase-js';
 import {
   Contact,
   Message,
@@ -36,7 +37,6 @@ import {
 } from './utils/webNotification';
 import {
   getCurrentSession,
-  verifyActiveSession,
   getExistingAccount,
   getRecoveryKey,
   logout,
@@ -45,6 +45,17 @@ import {
 import { LocalVaultAccount, dbPut, dbGetAll, dbDelete, dbClear } from './localvault/database';
 import { trackVaultChange } from './localvault/backup';
 import { LumoLogo } from './components/LumoLogo';
+import { GoogleAuthScreen } from './components/Auth/GoogleAuthScreen';
+import {
+  getSupabaseClient,
+  getSupabaseConfigStatus,
+  getSavedGoogleProfile,
+  GoogleProfileSummary,
+  handleOAuthCallbackUrl,
+  resolveAndSyncLumoIdentity,
+  signInWithGoogle,
+  signOutGoogle,
+} from './lib/supabase';
 import { LocalVaultAuthModal } from './components/LocalVault/LocalVaultAuthModal';
 import { DeviceTransferModal } from './components/LocalVault/DeviceTransferModal';
 import { EncryptedBackupModal } from './components/LocalVault/EncryptedBackupModal';
@@ -74,6 +85,19 @@ import { InAppUpdateModal } from './components/Modals/InAppUpdateModal';
 const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
 export default function App() {
+  // Supabase Google Auth State
+  const supabaseConfigStatus = useMemo(() => getSupabaseConfigStatus(), []);
+  const [supabaseSession, setSupabaseSession] = useState<Session | null>(null);
+  const [googleProfile, setGoogleProfile] = useState<GoogleProfileSummary | null>(() =>
+    getSavedGoogleProfile()
+  );
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
+  const [isGoogleAuthBusy, setIsGoogleAuthBusy] = useState<boolean>(false);
+  const [authErrorMsg, setAuthErrorMsg] = useState<string>('');
+  const [authSessionNotice, setAuthSessionNotice] = useState<string>('');
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState<boolean>(false);
+  const manualSignOutRef = useRef<boolean>(false);
+
   // LocalVault Identity & Session State
   const [vaultSession, setVaultSession] = useState<LocalVaultSession | null>(() => getCurrentSession());
   const [existingAccount, setExistingAccount] = useState<LocalVaultAccount | null>(null);
@@ -569,24 +593,190 @@ export default function App() {
     }
   }, [bumpChatSync]);
 
+  // Initialize Supabase Google Auth + Session Persistence + Android OAuth Deep Link + LocalVault Hydration
   useEffect(() => {
-    async function initLocalVault() {
+    let active = true;
+    const client = getSupabaseClient();
+
+    const applyAuthenticatedSession = async (session: Session) => {
+      if (!active) return;
+      setSupabaseSession(session);
+      setAuthErrorMsg('');
+      setAuthSessionNotice('');
+
+      const synced = await resolveAndSyncLumoIdentity(session.user);
+      if (!active) return;
+
+      setGoogleProfile(synced.profile);
+      setVaultSession(synced.vaultSession);
+      setMyPin(synced.profile.lumoPin);
+      setMyName(localStorage.getItem('chatzz_user_name') || synced.profile.fullName);
+      const savedAvatar = localStorage.getItem('chatzz_avatar_url') || synced.profile.avatarUrl || '';
+      setMyAvatarUrl(savedAvatar);
+      setIsVaultAuthOpen(false);
+
+      await syncFromLocalVaultDB(synced.vaultSession);
+
+      if (synced.syncWarning) {
+        pushLog(`Supabase Sync: ${synced.syncWarning}`);
+      }
+    };
+
+    const initAuthAndVault = async () => {
       try {
         const acc = await getExistingAccount();
-        setExistingAccount(acc);
-        const sess = await verifyActiveSession();
-        if (sess) {
-          await syncFromLocalVaultDB(sess);
-        } else {
-          setVaultSession(null);
-          setIsVaultAuthOpen(true);
+        if (active) setExistingAccount(acc);
+
+        if (!client) {
+          if (active) {
+            setSupabaseSession(null);
+            setIsAuthChecking(false);
+          }
+          return;
         }
-      } catch (err) {
-        console.warn('[LocalVault] Init error:', err);
+
+        // Handle web PKCE / implicit redirect callback cleanly if URL contains code or error
+        if (typeof window !== 'undefined' && (window.location.search.includes('code=') || window.location.search.includes('error='))) {
+          const cbResult = await handleOAuthCallbackUrl(window.location.href);
+          window.history.replaceState({}, document.title, window.location.pathname);
+          if (cbResult.error && active) {
+            setAuthErrorMsg(cbResult.error);
+          }
+        }
+
+        const { data, error } = await client.auth.getSession();
+        if (!active) return;
+
+        if (error) {
+          setSupabaseSession(null);
+          setGoogleProfile(null);
+          setAuthSessionNotice('Sesi login Anda telah kedaluwarsa. Silakan masuk kembali dengan Google.');
+        } else if (data.session?.user) {
+          await applyAuthenticatedSession(data.session);
+        } else {
+          setSupabaseSession(null);
+        }
+      } catch (err: any) {
+        if (active) {
+          setAuthErrorMsg(err?.message || 'Gagal memeriksa sesi login.');
+        }
+      } finally {
+        if (active) {
+          setIsAuthChecking(false);
+          setIsGoogleAuthBusy(false);
+        }
       }
+    };
+
+    initAuthAndVault();
+
+    if (!client) {
+      return () => {
+        active = false;
+      };
     }
-    initLocalVault();
-  }, [syncFromLocalVaultDB]);
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange(async (event, session) => {
+      if (!active) return;
+
+      if (event === 'SIGNED_OUT') {
+        setSupabaseSession(null);
+        setGoogleProfile(null);
+        setVaultSession(null);
+        if (mqttClientRef.current) {
+          mqttClientRef.current.end(true);
+          mqttClientRef.current = null;
+        }
+        if (!manualSignOutRef.current) {
+          setAuthSessionNotice(
+            'Sesi login Anda telah kedaluwarsa atau dicabut. Masuk lagi dengan Google — riwayat chat tetap aman.'
+          );
+        }
+        manualSignOutRef.current = false;
+        setIsGoogleAuthBusy(false);
+        return;
+      }
+
+      if (
+        session?.user &&
+        (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED')
+      ) {
+        if (typeof window !== 'undefined' && window.location.search.includes('code=')) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        await applyAuthenticatedSession(session);
+        setIsGoogleAuthBusy(false);
+        setIsAuthChecking(false);
+      }
+    });
+
+    // Native Android OAuth deep-link callback listener (id.lumo.app://login-callback)
+    let urlListenerHandle: { remove: () => Promise<void> } | null = null;
+    CapacitorApp.addListener('appUrlOpen', async ({ url }) => {
+      if (!active || !url) return;
+      setIsGoogleAuthBusy(true);
+      const res = await handleOAuthCallbackUrl(url);
+      if (!active) return;
+      if (res.error) {
+        setAuthErrorMsg(res.error);
+        setIsGoogleAuthBusy(false);
+      } else if (res.session?.user) {
+        await applyAuthenticatedSession(res.session);
+        setIsGoogleAuthBusy(false);
+      } else if (res.handled) {
+        setIsGoogleAuthBusy(false);
+      }
+    })
+      .then((handle) => {
+        urlListenerHandle = handle;
+      })
+      .catch(() => {});
+
+    // Verify/refresh Supabase session when app returns to foreground
+    let appStateAuthHandle: { remove: () => Promise<void> } | null = null;
+    const checkSessionValidity = async () => {
+      try {
+        const { data, error } = await client.auth.getSession();
+        if (!active) return;
+        if (error || !data.session) {
+          if (localStorage.getItem('lumo_supabase_uuid')) {
+            setSupabaseSession(null);
+            setGoogleProfile(null);
+            setVaultSession(null);
+            setAuthSessionNotice('Sesi login Anda telah kedaluwarsa. Silakan masuk kembali dengan Google.');
+          }
+          return;
+        }
+        const expiresAtMs = (data.session.expires_at || 0) * 1000;
+        if (expiresAtMs && expiresAtMs - Date.now() < 120_000) {
+          const { error: refreshErr } = await client.auth.refreshSession();
+          if (refreshErr && active) {
+            setSupabaseSession(null);
+            setGoogleProfile(null);
+            setVaultSession(null);
+            setAuthSessionNotice('Sesi login kedaluwarsa. Silakan masuk kembali dengan Google.');
+          }
+        }
+      } catch {}
+    };
+
+    CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void checkSessionValidity();
+    })
+      .then((handle) => {
+        appStateAuthHandle = handle;
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+      urlListenerHandle?.remove().catch(() => {});
+      appStateAuthHandle?.remove().catch(() => {});
+    };
+  }, [syncFromLocalVaultDB, pushLog]);
 
   // Check URL query for ?addPin=... to automatically add contact when opening invite links
   useEffect(() => {
@@ -607,9 +797,13 @@ export default function App() {
     if (!autoLockOption || !vaultSession) return;
 
     const triggerVaultLock = () => {
-      logout();
-      setVaultSession(null);
-      setIsVaultAuthOpen(true);
+      if (passcode) {
+        setIsAppLocked(true);
+      } else if (existingAccount) {
+        logout();
+        setVaultSession(null);
+        setIsVaultAuthOpen(true);
+      }
     };
 
     if (autoLockOption === 'hide') {
@@ -2200,9 +2394,13 @@ export default function App() {
       setMqttStatusText('Lumo sedang dalam pemeliharaan');
       return;
     }
-    if (!vaultSession || !myPin || myPin === 'LV-NEW-USER') {
+    if (!supabaseSession || !vaultSession || !myPin || myPin === 'LV-NEW-USER') {
+      if (mqttClientRef.current) {
+        mqttClientRef.current.end(true);
+        mqttClientRef.current = null;
+      }
       setMqttStatus('connecting');
-      setMqttStatusText('Menunggu Akun Terbuka...');
+      setMqttStatusText('Menunggu Login Google...');
       return;
     }
     const brokerUrl = 'wss://broker.emqx.io:8084/mqtt';
@@ -2456,7 +2654,7 @@ export default function App() {
       client.end();
       mqttClientRef.current = null;
     };
-  }, [myPin, vaultSession, isMaintenance, pushLog]);
+  }, [myPin, vaultSession, supabaseSession, isMaintenance, pushLog]);
 
   // Periodic Check for Scheduled Messages
   useEffect(() => {
@@ -2988,8 +3186,59 @@ export default function App() {
     }
 
     publishUpdatedProfilePresence(name, resolvedAvatarUrl);
+
+    if (supabaseSession?.user) {
+      const client = getSupabaseClient();
+      if (client) {
+        const cloudAvatar =
+          resolvedAvatarUrl && resolvedAvatarUrl.length <= 250000 ? resolvedAvatarUrl : undefined;
+        void client
+          .from('profiles')
+          .update({
+            full_name: name,
+            ...(cloudAvatar !== undefined ? { avatar_url: cloudAvatar } : {}),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', supabaseSession.user.id);
+      }
+    }
+
     setIsProfileModalOpen(false);
     showToast('Profil Disimpan', 'Profil dan foto berhasil diperbarui.');
+  };
+
+  const handleContinueWithGoogle = async () => {
+    setAuthErrorMsg('');
+    setAuthSessionNotice('');
+    try {
+      setIsGoogleAuthBusy(true);
+      await signInWithGoogle();
+    } catch (err: any) {
+      setIsGoogleAuthBusy(false);
+      setAuthErrorMsg(err?.message || 'Gagal memulai autentikasi Google.');
+    }
+  };
+
+  const handleRequestSignOut = () => {
+    setIsToolsModalOpen(false);
+    setIsProfileModalOpen(false);
+    setIsLogoutConfirmOpen(true);
+  };
+
+  const confirmSignOutGoogle = async () => {
+    setIsLogoutConfirmOpen(false);
+    manualSignOutRef.current = true;
+    setAuthErrorMsg('');
+    setAuthSessionNotice('');
+    if (mqttClientRef.current) {
+      mqttClientRef.current.end(true);
+      mqttClientRef.current = null;
+    }
+    await signOutGoogle();
+    setSupabaseSession(null);
+    setGoogleProfile(null);
+    setVaultSession(null);
+    showToast('Keluar Berhasil', 'Anda keluar dari akun Google. Riwayat obrolan lokal tetap tersimpan.');
   };
 
   // Create Group Room
@@ -4520,6 +4769,21 @@ export default function App() {
           />
         )}
 
+        {/* Google Sign-In Gate (v1.6) */}
+        {!isBooting && !isAuthChecking && !supabaseSession && (
+          <GoogleAuthScreen
+            isOpen={true}
+            isLoading={isGoogleAuthBusy}
+            configStatus={supabaseConfigStatus}
+            errorMessage={authErrorMsg}
+            sessionNotice={authSessionNotice}
+            hasLocalChats={contacts.length > 0 || groups.length > 0}
+            onContinueWithGoogle={handleContinueWithGoogle}
+            onOpenTransferModal={() => setIsDeviceTransferOpen(true)}
+            onOpenBackupModal={() => setIsEncryptedBackupOpen(true)}
+          />
+        )}
+
         {/* Window Header (Hidden on mobile when inside a conversation for distraction-free WhatsApp/Telegram view) */}
         <Header
           pin={myPin}
@@ -4541,12 +4805,17 @@ export default function App() {
           onOpenProfile={() => setIsProfileModalOpen(true)}
           onOpenDeviceTransfer={() => setIsDeviceTransferOpen(true)}
           onOpenEncryptedBackup={() => setIsEncryptedBackupOpen(true)}
-          onLockAccount={() => {
-            logout();
-            setVaultSession(null);
-            setIsVaultAuthOpen(true);
-            showToast('Akun Dikunci', 'Masukkan kata sandi LocalVault untuk membuka kembali.');
-          }}
+          onLockAccount={
+            existingAccount
+              ? () => {
+                  logout();
+                  setVaultSession(null);
+                  setIsVaultAuthOpen(true);
+                  showToast('Aplikasi Dikunci', 'Masukkan kata sandi LocalVault untuk membuka kembali.');
+                }
+              : undefined
+          }
+          onSignOut={supabaseSession ? handleRequestSignOut : undefined}
         />
 
         {/* Main Content Area: Liquid Glass Jelly Responsive Split / Full-Screen View */}
@@ -4799,8 +5068,12 @@ export default function App() {
         currentAvatarId={avatarId}
         currentAvatarUrl={myAvatarUrl}
         shareOnlineStatus={shareOnlineStatus}
+        googleEmail={googleProfile?.email || supabaseSession?.user?.email || ''}
+        supabaseUuid={googleProfile?.uuid || supabaseSession?.user?.id || ''}
+        lumoPin={myPin}
         onClose={() => setIsProfileModalOpen(false)}
         onSave={handleSaveProfile}
+        onSignOut={supabaseSession ? handleRequestSignOut : undefined}
       />
 
       <StoryModal
@@ -4827,6 +5100,8 @@ export default function App() {
         accountName={myName}
         accountStatus={myStatus}
         avatarUrl={myAvatarUrl}
+        googleEmail={googleProfile?.email || supabaseSession?.user?.email || ''}
+        supabaseUuid={googleProfile?.uuid || supabaseSession?.user?.id || ''}
         onClose={() => setIsToolsModalOpen(false)}
         onOpenProfile={() => {
           setIsToolsModalOpen(false);
@@ -4866,6 +5141,7 @@ export default function App() {
           setCopiedRecoveryKey(false);
           setRecoveryKeyDisplay(key || 'Kunci pemulihan belum tersedia.');
         }}
+        onSignOut={supabaseSession ? handleRequestSignOut : undefined}
       />
 
       <DebugModal
@@ -5099,6 +5375,18 @@ export default function App() {
         isDanger={true}
         onConfirm={confirmClearCache}
         onClose={() => setIsClearCacheConfirmOpen(false)}
+      />
+
+      {/* Google Account Sign-Out Confirmation */}
+      <ConfirmModal
+        isOpen={isLogoutConfirmOpen}
+        title="Keluar dari Akun Google"
+        message="Anda akan keluar dari sesi Google di perangkat ini. Riwayat obrolan, grup, dan kontak Lumo Anda tetap tersimpan aman."
+        confirmText="Keluar Akun"
+        cancelText="Batal"
+        isDanger={true}
+        onConfirm={confirmSignOutGoogle}
+        onClose={() => setIsLogoutConfirmOpen(false)}
       />
 
       {/* Story View Modal */}

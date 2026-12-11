@@ -1,8 +1,8 @@
 {
-  "version": "1.3.5",
-  "apkVersionCode": 135,
-  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.3.5.apk",
+  "version": "1.6",
+  "apkVersionCode": 160,
+  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.6.apk",
   "actionsUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/actions",
-  "notes": "Pembaruan Lumo v1.3.5: Perbaikan penandatanganan rilis APK (Release signing & explicit apksigner v1+v2+v3 sign) agar instalasi sukses tanpa galat 'aplikasi tampaknya tidak valid'.",
-  "timestamp": 1765361800000
+  "notes": "Pembaruan Lumo v1.6: Integrasi Login Google melalui Supabase Auth, sinkronisasi profil & UUID pengguna, serta dukungan OAuth deep-link Android.",
+  "timestamp": 1765440000000
 }

@@ -19,6 +19,9 @@ interface Props {
   currentAvatarId?: string;
   currentAvatarUrl?: string;
   shareOnlineStatus?: boolean;
+  googleEmail?: string;
+  supabaseUuid?: string;
+  lumoPin?: string;
   onClose: () => void;
   onSave: (
     name: string,
@@ -27,6 +30,7 @@ interface Props {
     shareOnlineStatus: boolean,
     avatarUrl?: string
   ) => void;
+  onSignOut?: () => void;
 }
 
 export const ProfileModal: React.FC<Props> = ({
@@ -37,8 +41,12 @@ export const ProfileModal: React.FC<Props> = ({
   currentAvatarId = 'robot',
   currentAvatarUrl = '',
   shareOnlineStatus = true,
+  googleEmail = '',
+  supabaseUuid = '',
+  lumoPin = '',
   onClose,
   onSave,
+  onSignOut,
 }) => {
   const [name, setName] = useState(currentName);
   const [status, setStatus] = useState(currentStatus);
@@ -151,9 +159,14 @@ export const ProfileModal: React.FC<Props> = ({
               className="hidden"
             />
 
-            <div className="min-w-0">
+            <div className="min-w-0 max-w-full">
               <div className="text-sm font-bold truncate">{name.trim() || currentName}</div>
-              <div className="text-[11px] opacity-65 truncate">
+              {googleEmail && (
+                <div className="text-[11px] text-sky-600 dark:text-sky-400 font-medium truncate mt-0.5">
+                  {googleEmail}
+                </div>
+              )}
+              <div className="text-[11px] opacity-65 truncate mt-0.5">
                 {status.trim() || 'Tersedia di Lumo'}
               </div>
             </div>
@@ -286,9 +299,38 @@ export const ProfileModal: React.FC<Props> = ({
             </div>
           </div>
 
+          {(lumoPin || supabaseUuid) && (
+            <div className="jelly-glass rounded-[22px] p-3.5 space-y-2 text-[11px]">
+              {lumoPin && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="opacity-65">ID Chat Lumo</span>
+                  <span className="font-mono font-semibold text-sky-600 dark:text-sky-400">{lumoPin}</span>
+                </div>
+              )}
+              {supabaseUuid && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="opacity-65 shrink-0">UUID Akun</span>
+                  <span className="font-mono opacity-80 truncate max-w-[200px]" title={supabaseUuid}>
+                    {supabaseUuid}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           <button onClick={handleSave} className="ios-btn-primary w-full">
             Simpan Perubahan
           </button>
+
+          {onSignOut && (
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="w-full min-h-[44px] py-3 rounded-full bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 text-xs font-bold transition cursor-pointer"
+            >
+              Keluar dari Akun Google
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -24,6 +24,7 @@ interface Props {
   onOpenDeviceTransfer?: () => void;
   onOpenEncryptedBackup?: () => void;
   onLockAccount?: () => void;
+  onSignOut?: () => void;
 }
 
 export const Header: React.FC<Props> = ({
@@ -47,6 +48,7 @@ export const Header: React.FC<Props> = ({
   onOpenDeviceTransfer,
   onOpenEncryptedBackup,
   onLockAccount,
+  onSignOut,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [clockText, setClockText] = useState(() => formatClockTime(Date.now()));
@@ -265,10 +267,23 @@ export const Header: React.FC<Props> = ({
                     setIsMenuOpen(false);
                     onLockAccount();
                   }}
-                  className="w-full px-4 py-2.5 text-left text-xs font-medium hover:bg-rose-500/15 text-rose-500 flex items-center gap-2.5 transition"
+                  className="w-full px-4 py-2.5 text-left text-xs font-medium hover:bg-amber-500/15 text-amber-600 flex items-center gap-2.5 transition"
                 >
                   <i className="fa-solid fa-lock text-xs w-4"></i>
-                  <span>Kunci Akun</span>
+                  <span>Kunci Aplikasi</span>
+                </button>
+              )}
+
+              {onSignOut && (
+                <button
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onSignOut();
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-xs font-medium hover:bg-rose-500/15 text-rose-500 flex items-center gap-2.5 transition"
+                >
+                  <i className="fa-solid fa-right-from-bracket text-xs w-4"></i>
+                  <span>Keluar Akun</span>
                 </button>
               )}
             </div>
