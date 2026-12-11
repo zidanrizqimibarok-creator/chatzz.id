@@ -11,6 +11,7 @@ interface Props {
   className?: string;
   isOnline?: boolean;
   isConnected?: boolean;
+  mqttStatus?: 'connecting' | 'connected' | 'error';
   onlineCount?: number;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
@@ -35,6 +36,7 @@ export const Header: React.FC<Props> = ({
   className = '',
   isOnline = true,
   isConnected = true,
+  mqttStatus,
   onlineCount = 1,
   isFullscreen = false,
   onToggleFullscreen,
@@ -52,7 +54,21 @@ export const Header: React.FC<Props> = ({
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [clockText, setClockText] = useState(() => formatClockTime(Date.now()));
+  const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  );
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onNetOnline = () => setBrowserOnline(true);
+    const onNetOffline = () => setBrowserOnline(false);
+    window.addEventListener('online', onNetOnline);
+    window.addEventListener('offline', onNetOffline);
+    return () => {
+      window.removeEventListener('online', onNetOnline);
+      window.removeEventListener('offline', onNetOffline);
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -75,7 +91,10 @@ export const Header: React.FC<Props> = ({
     };
   }, [isMenuOpen]);
 
-  const effectiveOnline = isConnected;
+  const resolvedMqttStatus = mqttStatus || (isConnected ? 'connected' : 'connecting');
+  const effectiveOnline = resolvedMqttStatus === 'connected' && browserOnline;
+  const effectiveConnecting =
+    !effectiveOnline && resolvedMqttStatus === 'connecting' && browserOnline;
 
   return (
     <header className={`mx-2 mt-2 mb-1 h-14 jelly-bar rounded-[28px] px-3 sm:px-4 flex items-center justify-between relative z-30 select-none shrink-0 ${className}`}>
@@ -85,9 +104,19 @@ export const Header: React.FC<Props> = ({
           <LumoLogo size="sm" />
           <span
             className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${
-              effectiveOnline ? 'bg-emerald-500' : 'bg-slate-400'
+              effectiveOnline
+                ? 'bg-emerald-500'
+                : effectiveConnecting
+                ? 'bg-sky-400 animate-pulse'
+                : 'bg-slate-400'
             }`}
-            title={effectiveOnline ? 'Online' : 'Offline'}
+            title={
+              effectiveOnline
+                ? 'Online'
+                : effectiveConnecting
+                ? 'Menghubungkan...'
+                : 'Offline'
+            }
           />
         </div>
 
@@ -104,10 +133,18 @@ export const Header: React.FC<Props> = ({
           <div className="flex items-center gap-1.5 mt-0.5 text-[11px] leading-none">
             <span
               className={`font-semibold whitespace-nowrap ${
-                effectiveOnline ? 'text-emerald-600' : 'opacity-60'
+                effectiveOnline
+                  ? 'text-emerald-600'
+                  : effectiveConnecting
+                  ? 'text-sky-600'
+                  : 'opacity-60'
               }`}
             >
-              {effectiveOnline ? 'Online' : 'Offline'}
+              {effectiveOnline
+                ? 'Online'
+                : effectiveConnecting
+                ? 'Menghubungkan...'
+                : 'Offline'}
             </span>
             <span className="opacity-35" aria-hidden="true">·</span>
             <span className="opacity-65 font-mono tabular-nums whitespace-nowrap">

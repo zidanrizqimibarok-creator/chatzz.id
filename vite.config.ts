@@ -1,5 +1,21 @@
+import fs from 'fs';
+import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+
+function readPublicSupabaseFallback(): { url?: string; publishableKey?: string } {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'supabase-public-config.json');
+    if (!fs.existsSync(cfgPath)) return {};
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    return {
+      url: typeof parsed?.url === 'string' ? parsed.url : '',
+      publishableKey: typeof parsed?.publishableKey === 'string' ? parsed.publishableKey : '',
+    };
+  } catch {
+    return {};
+  }
+}
 
 function sanitizePublicSupabaseUrl(raw?: string): string {
   const value = (raw || '').trim();
@@ -27,7 +43,14 @@ function sanitizePublicSupabaseKey(raw?: string): string {
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const rawUrl = env.VITE_SUPABASE_URL || env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
+  const fallback = readPublicSupabaseFallback();
+  const rawUrl =
+    env.VITE_SUPABASE_URL ||
+    env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    fallback.url ||
+    '';
   const rawKey =
     env.VITE_SUPABASE_PUBLISHABLE_KEY ||
     env.SUPABASE_PUBLISHABLE_KEY ||
@@ -35,6 +58,7 @@ export default defineConfig(({ mode }) => {
     env.SUPABASE_ANON_KEY ||
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
     process.env.SUPABASE_PUBLISHABLE_KEY ||
+    fallback.publishableKey ||
     '';
 
   const safeUrl = sanitizePublicSupabaseUrl(rawUrl);

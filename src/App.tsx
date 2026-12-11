@@ -191,9 +191,11 @@ export default function App() {
   // MQTT Connection State & BroadcastChannel
   const [mqttStatus, setMqttStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
   const [mqttStatusText, setMqttStatusText] = useState<string>('Connecting WSS...');
+  const [mqttReconnectNonce, setMqttReconnectNonce] = useState<number>(0);
   const mqttClientRef = useRef<MqttClient | null>(null);
   const globalBcRef = useRef<BroadcastChannel | null>(null);
   const processedMessageIdsRef = useRef<Set<string>>(new Set());
+  const handledOAuthCodeRef = useRef<string>('');
 
   // Contacts, Groups, Presence & Active Conversation
   const [contacts, setContacts] = useState<Contact[]>(() => {
@@ -213,7 +215,17 @@ export default function App() {
   });
 
   const [onlinePeers, setOnlinePeers] = useState<
-    Record<string, { name?: string; avatarUrl?: string; status: Presence; lastSeen: number }>
+    Record<
+      string,
+      {
+        name?: string;
+        avatarUrl?: string;
+        status: Presence;
+        lastSeen: number;
+        receivedAt?: number;
+        lastPresenceTs?: number;
+      }
+    >
   >({});
 
   const [globalMessages, setGlobalMessages] = useState<GlobalMessage[]>(() => {
@@ -635,12 +647,22 @@ export default function App() {
           return;
         }
 
-        // Handle web PKCE / implicit redirect callback cleanly if URL contains code or error
-        if (typeof window !== 'undefined' && (window.location.search.includes('code=') || window.location.search.includes('error='))) {
-          const cbResult = await handleOAuthCallbackUrl(window.location.href);
-          window.history.replaceState({}, document.title, window.location.pathname);
-          if (cbResult.error && active) {
-            setAuthErrorMsg(cbResult.error);
+        // Handle web PKCE / implicit redirect callback cleanly if URL contains code, access_token, or error
+        if (
+          typeof window !== 'undefined' &&
+          (window.location.search.includes('code=') ||
+            window.location.search.includes('error=') ||
+            window.location.hash.includes('access_token=') ||
+            window.location.hash.includes('error='))
+        ) {
+          const currentHref = window.location.href;
+          if (handledOAuthCodeRef.current !== currentHref) {
+            handledOAuthCodeRef.current = currentHref;
+            const cbResult = await handleOAuthCallbackUrl(currentHref);
+            window.history.replaceState({}, document.title, window.location.pathname);
+            if (cbResult.error && active) {
+              setAuthErrorMsg(cbResult.error);
+            }
           }
         }
 
@@ -836,15 +858,25 @@ export default function App() {
     };
   }, [autoLockOption, vaultSession]);
 
-  // Automatic Online & Last Seen Presence Tracking (No false-off on window.blur!)
+  // Automatic Online & Last Seen Presence Tracking (Immune to brief WebView blur & remote clock skew)
   useEffect(() => {
     if (!vaultSession || !myPin || myPin === 'LV-NEW-USER') return;
 
+    let offlineDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const cancelPendingOffline = () => {
+      if (offlineDebounceTimer) {
+        clearTimeout(offlineDebounceTimer);
+        offlineDebounceTimer = null;
+      }
+    };
+
     const broadcastPresence = (isOnline: boolean) => {
+      if (isOnline) cancelPendingOffline();
       const reallyOnline = isOnline && (typeof navigator === 'undefined' || navigator.onLine !== false);
       const status: Presence = !shareOnlineStatus ? 'hidden' : reallyOnline ? 'online' : 'offline';
       setMyPresence(status);
 
+      const now = Date.now();
       const payload = {
         type: 'PRESENCE_UPDATE',
         sender: myPin,
@@ -852,8 +884,8 @@ export default function App() {
         name: myName,
         avatarUrl: myAvatarUrl || undefined,
         status,
-        lastSeen: Date.now(),
-        timestamp: Date.now(),
+        lastSeen: now,
+        timestamp: now,
       };
 
       if (mqttClientRef.current?.connected) {
@@ -865,6 +897,15 @@ export default function App() {
       try {
         globalBcRef.current?.postMessage({ topic: 'presence', data: payload });
       } catch {}
+    };
+
+    const scheduleDelayedOffline = () => {
+      cancelPendingOffline();
+      offlineDebounceTimer = setTimeout(() => {
+        if (document.visibilityState === 'hidden') {
+          broadcastPresence(false);
+        }
+      }, 3500);
     };
 
     const requestPeersPresence = () => {
@@ -892,14 +933,16 @@ export default function App() {
 
     const handleVisibility = () => {
       const visible = document.visibilityState === 'visible';
-      broadcastPresence(visible);
       if (visible) {
         if (mqttClientRef.current && !mqttClientRef.current.connected) {
           try {
             mqttClientRef.current.reconnect();
           } catch {}
         }
+        broadcastPresence(true);
         requestPeersPresence();
+      } else {
+        scheduleDelayedOffline();
       }
     };
     const handleOnline = () => {
@@ -908,11 +951,17 @@ export default function App() {
           mqttClientRef.current.reconnect();
         } catch {}
       }
-      broadcastPresence(document.visibilityState === 'visible');
+      broadcastPresence(true);
       requestPeersPresence();
     };
-    const handleOffline = () => broadcastPresence(false);
-    const handleUnload = () => broadcastPresence(false);
+    const handleOffline = () => {
+      cancelPendingOffline();
+      broadcastPresence(false);
+    };
+    const handleUnload = () => {
+      cancelPendingOffline();
+      broadcastPresence(false);
+    };
 
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', handleOnline);
@@ -940,7 +989,7 @@ export default function App() {
             callbacksRef.current.sendGroupReadACK(stateRef.current.activeGroup.id);
           }
         } else {
-          broadcastPresence(false);
+          scheduleDelayedOffline();
         }
       }).then((h) => {
         if (effectDisposed) {
@@ -951,19 +1000,25 @@ export default function App() {
       });
     } catch {}
 
-    broadcastPresence(document.visibilityState === 'visible');
-    if (document.visibilityState === 'visible') {
+    broadcastPresence(document.visibilityState !== 'hidden');
+    if (document.visibilityState !== 'hidden') {
       requestPeersPresence();
     }
 
+    let beatCount = 0;
     const heartbeatTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState !== 'hidden' && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
         broadcastPresence(true);
+        beatCount += 1;
+        if (beatCount % 2 === 0) {
+          requestPeersPresence();
+        }
       }
     }, 20000);
 
     return () => {
       effectDisposed = true;
+      cancelPendingOffline();
       clearInterval(heartbeatTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleOnline);
@@ -973,21 +1028,29 @@ export default function App() {
       window.removeEventListener('beforeunload', handleUnload);
       appStateHandle?.remove().catch(() => {});
     };
-  }, [myPin, myName, myAvatarUrl, shareOnlineStatus, mqttStatus, vaultSession]);
+  }, [myPin, myName, myAvatarUrl, shareOnlineStatus, mqttStatus, vaultSession?.accountId]);
 
-  // Explicit presence topic subscriptions per contact & group member for instant online/offline updates
+  // Explicit presence topic subscriptions & live ping per contact/group member
   useEffect(() => {
     if (!mqttClientRef.current?.connected || !myPin) return;
     const pins = new Set<string>();
     contacts.forEach((c) => pins.add(c.pin));
     groups.forEach((g) => g.members.forEach((m) => pins.add(m)));
     pins.delete(myPin);
+    const pingPayload = JSON.stringify({
+      type: 'PRESENCE_PING',
+      sender: myPin,
+      name: stateRef.current.myName,
+      avatarUrl: stateRef.current.myAvatarUrl || undefined,
+      timestamp: Date.now(),
+    });
     pins.forEach((pin) => {
       mqttClientRef.current?.subscribe(`chatzz/presence/${pin}`, { qos: 1 });
+      mqttClientRef.current?.publish(`chatzz/user/${pin}/inbox`, pingPayload, { qos: 0 });
     });
-  }, [contacts, groups, mqttStatus, myPin]);
+  }, [contacts.length, groups.length, mqttStatus, myPin]);
 
-  // Sweep stale online peers (>65s without heartbeat) & expired group typing indicators (>7s)
+  // Sweep stale online peers (>90s by local receipt time) & expired group typing indicators (>7s)
   useEffect(() => {
     const sweepTimer = setInterval(() => {
       const now = Date.now();
@@ -995,7 +1058,8 @@ export default function App() {
         let changed = false;
         const next = { ...prev };
         Object.entries(next).forEach(([pin, info]) => {
-          if (info.status === 'online' && now - info.lastSeen > 65000) {
+          const lastHeardLocal = info.receivedAt ?? info.lastSeen;
+          if (info.status === 'online' && now - lastHeardLocal > 90000) {
             next[pin] = { ...info, status: 'offline' };
             changed = true;
           }
@@ -1439,6 +1503,7 @@ export default function App() {
       if (senderContact && senderContact.isBlocked) return;
 
       if (data.type === 'PRESENCE_PING' && data.sender) {
+        const incomingTs = Number(data.timestamp) || now;
         setOnlinePeers((prev) => ({
           ...prev,
           [data.sender]: {
@@ -1447,11 +1512,13 @@ export default function App() {
               typeof data.avatarUrl === 'string' ? data.avatarUrl : prev[data.sender]?.avatarUrl,
             status: 'online',
             lastSeen: now,
+            receivedAt: now,
+            lastPresenceTs: Math.max(incomingTs, prev[data.sender]?.lastPresenceTs || 0),
           },
         }));
         const myStatusNow: Presence = !stateRef.current.shareOnlineStatus
           ? 'hidden'
-          : document.visibilityState === 'visible'
+          : typeof navigator === 'undefined' || navigator.onLine !== false
           ? 'online'
           : 'offline';
         const replyPayload = {
@@ -1513,6 +1580,17 @@ export default function App() {
       }
 
       if (data.type === 'TYPING') {
+        if (data.sender) {
+          setOnlinePeers((prev) => ({
+            ...prev,
+            [data.sender]: {
+              ...prev[data.sender],
+              status: 'online',
+              lastSeen: now,
+              receivedAt: now,
+            },
+          }));
+        }
         if (currentActiveContactPin === data.sender) {
           const nextTyping = !!data.isTyping;
           setIsPartnerTyping(nextTyping);
@@ -1587,18 +1665,30 @@ export default function App() {
         if (senderPin && senderPin !== currentPin) {
           const nextStatus: Presence = (data.status as Presence) || 'offline';
           const isOnline = nextStatus === 'online';
+          const incomingTs = Number(data.timestamp || data.lastSeen) || 0;
           const lastSeenVal = data.lastSeen || now;
           const nextAvatar =
             typeof data.avatarUrl === 'string' ? data.avatarUrl : undefined;
-          setOnlinePeers((prev) => ({
-            ...prev,
-            [senderPin]: {
-              name: data.name || prev[senderPin]?.name,
-              avatarUrl: nextAvatar !== undefined ? nextAvatar : prev[senderPin]?.avatarUrl,
-              status: nextStatus,
-              lastSeen: lastSeenVal,
-            },
-          }));
+          let ignoredStale = false;
+          setOnlinePeers((prev) => {
+            const prevEntry = prev[senderPin];
+            if (prevEntry?.lastPresenceTs && incomingTs && incomingTs < prevEntry.lastPresenceTs - 5000) {
+              ignoredStale = true;
+              return prev;
+            }
+            return {
+              ...prev,
+              [senderPin]: {
+                name: data.name || prevEntry?.name,
+                avatarUrl: nextAvatar !== undefined ? nextAvatar : prevEntry?.avatarUrl,
+                status: nextStatus,
+                lastSeen: lastSeenVal,
+                receivedAt: now,
+                lastPresenceTs: Math.max(incomingTs, prevEntry?.lastPresenceTs || 0),
+              },
+            };
+          });
+          if (ignoredStale) return;
           setContacts((prev) => {
             let changed = false;
             const nextContacts = prev.map((c) => {
@@ -1664,6 +1754,17 @@ export default function App() {
       }
 
       if (data.type === 'ACK_READ') {
+        if (data.sender) {
+          setOnlinePeers((prev) => ({
+            ...prev,
+            [data.sender]: {
+              ...prev[data.sender],
+              status: 'online',
+              lastSeen: now,
+              receivedAt: now,
+            },
+          }));
+        }
         const storageKey = `chatzz_msg_${[currentPin, data.sender].sort().join('_')}`;
         let msgs: Message[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
         let updated = false;
@@ -1712,9 +1813,11 @@ export default function App() {
         setOnlinePeers((prev) => ({
           ...prev,
           [partnerPin]: {
+            ...prev[partnerPin],
             name: contactObj!.name,
             status: 'online',
             lastSeen: now,
+            receivedAt: now,
           },
         }));
         setContacts(updatedContacts);
@@ -2383,6 +2486,9 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', handleReadOnVisible);
   }, []);
 
+  const supabaseUserId = supabaseSession?.user?.id || '';
+  const vaultAccountId = vaultSession?.accountId || '';
+
   // Initialize Persistent MQTT (only connects once LocalVault session is verified/unlocked AND not in maintenance)
   useEffect(() => {
     if (isMaintenance) {
@@ -2394,7 +2500,7 @@ export default function App() {
       setMqttStatusText('Lumo sedang dalam pemeliharaan');
       return;
     }
-    if (!supabaseSession || !vaultSession || !myPin || myPin === 'LV-NEW-USER') {
+    if (!supabaseUserId || !vaultAccountId || !myPin || myPin === 'LV-NEW-USER') {
       if (mqttClientRef.current) {
         mqttClientRef.current.end(true);
         mqttClientRef.current = null;
@@ -2403,6 +2509,8 @@ export default function App() {
       setMqttStatusText('Menunggu Login Google...');
       return;
     }
+    setMqttStatus('connecting');
+    setMqttStatusText('Menghubungkan ke Jaringan Lumo...');
     const brokerUrl = 'wss://broker.emqx.io:8084/mqtt';
     const savedDeviceId =
       localStorage.getItem('chatzz_device_id') ||
@@ -2414,10 +2522,10 @@ export default function App() {
     const clientId = 'lumo_' + myPin + '_' + savedDeviceId;
     const client = mqtt.connect(brokerUrl, {
       clientId,
-      keepalive: 25,
+      keepalive: 15,
       clean: false,
       reconnectPeriod: 1500,
-      connectTimeout: 10000,
+      connectTimeout: 8000,
       will: {
         topic: `chatzz/presence/${myPin}`,
         payload: JSON.stringify({
@@ -2464,11 +2572,11 @@ export default function App() {
       });
 
       // Broadcast retained PRESENCE_UPDATE immediately on connect
-      const initialPresenceStatus: Presence = stateRef.current.shareOnlineStatus
-        ? document.visibilityState === 'visible'
-          ? 'online'
-          : 'offline'
-        : 'hidden';
+      const initialPresenceStatus: Presence = !stateRef.current.shareOnlineStatus
+        ? 'hidden'
+        : typeof navigator === 'undefined' || navigator.onLine !== false
+        ? 'online'
+        : 'offline';
       client.publish(
         `chatzz/presence/${myPin}`,
         JSON.stringify({
@@ -2537,14 +2645,25 @@ export default function App() {
       }
     });
 
+    let disconnectedSince = Date.now();
+
     client.on('reconnect', () => {
       setMqttStatus('connecting');
       setMqttStatusText('Menghubungkan ulang...');
     });
 
     client.on('offline', () => {
+      disconnectedSince = Date.now();
       setMqttStatus('connecting');
       setMqttStatusText('Menunggu koneksi...');
+    });
+
+    client.on('close', () => {
+      if (!client.connected) {
+        disconnectedSince = disconnectedSince || Date.now();
+        setMqttStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'error' : 'connecting');
+        setMqttStatusText('Menghubungkan ulang...');
+      }
     });
 
     client.on('error', (err) => {
@@ -2563,20 +2682,39 @@ export default function App() {
         if (topic.startsWith('chatzz/presence/')) {
           const senderPin = data.sender || data.pin;
           if (senderPin && senderPin !== myPin) {
+            const now = Date.now();
+            const incomingTs = Number(data.timestamp || data.lastSeen) || 0;
             const peerStatus: Presence =
               data.type === 'ONLINE_SYNC' ? 'online' : (data.status as Presence) || 'offline';
-            setOnlinePeers((prev) => ({
-              ...prev,
-              [senderPin]: {
-                name: data.name || prev[senderPin]?.name,
-                avatarUrl:
-                  typeof data.avatarUrl === 'string'
-                    ? data.avatarUrl
-                    : prev[senderPin]?.avatarUrl,
-                status: peerStatus,
-                lastSeen: data.lastSeen || data.timestamp || Date.now(),
-              },
-            }));
+
+            let shouldProcess = true;
+            setOnlinePeers((prev) => {
+              const prevEntry = prev[senderPin];
+              if (
+                prevEntry?.lastPresenceTs &&
+                incomingTs &&
+                incomingTs < prevEntry.lastPresenceTs - 5000
+              ) {
+                shouldProcess = false;
+                return prev;
+              }
+              return {
+                ...prev,
+                [senderPin]: {
+                  name: data.name || prevEntry?.name,
+                  avatarUrl:
+                    typeof data.avatarUrl === 'string'
+                      ? data.avatarUrl
+                      : prevEntry?.avatarUrl,
+                  status: peerStatus,
+                  lastSeen: data.lastSeen || data.timestamp || now,
+                  receivedAt: now,
+                  lastPresenceTs: Math.max(incomingTs, prevEntry?.lastPresenceTs || 0),
+                },
+              };
+            });
+
+            if (!shouldProcess) return;
 
             if (data.type === 'PRESENCE_UPDATE') {
               callbacksRef.current.handleIncomingMessage(data);
@@ -2587,7 +2725,8 @@ export default function App() {
                 pin: senderPin,
                 name: data.name,
                 status: 'online',
-                lastSeen: data.timestamp || Date.now(),
+                lastSeen: data.timestamp || now,
+                timestamp: now,
               });
               // A contact just came online! Resend any unacknowledged messages with status 'S'
               try {
@@ -2642,19 +2781,35 @@ export default function App() {
     });
 
     const mqttWatchdog = setInterval(() => {
-      if (document.visibilityState === 'visible' && !client.connected && !client.reconnecting) {
-        try {
-          client.reconnect();
-        } catch {}
+      if (client.connected) {
+        disconnectedSince = 0;
+        return;
       }
-    }, 12000);
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return;
+      }
+      if (!disconnectedSince) {
+        disconnectedSince = Date.now();
+      }
+      if (document.visibilityState !== 'hidden') {
+        if (!client.reconnecting) {
+          try {
+            client.reconnect();
+          } catch {}
+        }
+        if (Date.now() - disconnectedSince > 16000) {
+          disconnectedSince = Date.now();
+          setMqttReconnectNonce((n) => n + 1);
+        }
+      }
+    }, 5000);
 
     return () => {
       clearInterval(mqttWatchdog);
-      client.end();
+      client.end(true);
       mqttClientRef.current = null;
     };
-  }, [myPin, vaultSession, supabaseSession, isMaintenance, pushLog]);
+  }, [myPin, vaultAccountId, supabaseUserId, isMaintenance, mqttReconnectNonce, pushLog]);
 
   // Periodic Check for Scheduled Messages
   useEffect(() => {
@@ -3699,6 +3854,19 @@ export default function App() {
       setActiveContactPin(contact.pin);
       setIsPartnerTyping(false);
       markConversationAsRead(contact.pin);
+      if (mqttClientRef.current?.connected && stateRef.current.myPin) {
+        mqttClientRef.current.publish(
+          `chatzz/user/${contact.pin}/inbox`,
+          JSON.stringify({
+            type: 'PRESENCE_PING',
+            sender: stateRef.current.myPin,
+            name: stateRef.current.myName,
+            avatarUrl: stateRef.current.myAvatarUrl || undefined,
+            timestamp: Date.now(),
+          }),
+          { qos: 0 }
+        );
+      }
     },
     [markConversationAsRead]
   );
@@ -4793,6 +4961,7 @@ export default function App() {
           className={activeContact || activeGroup || isGlobalOpen ? 'hidden md:flex' : 'flex'}
           isOnline={shareOnlineStatus ? myPresence === 'online' : false}
           isConnected={mqttStatus === 'connected'}
+          mqttStatus={mqttStatus}
           onlineCount={totalOnlineCount}
           isFullscreen={isFullscreen}
           onToggleFullscreen={handleToggleFullscreen}

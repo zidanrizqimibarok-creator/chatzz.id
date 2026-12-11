@@ -110,7 +110,7 @@ export function getSupabaseClient(): SupabaseClient | null {
       flowType: 'pkce',
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: !Capacitor.isNativePlatform(),
+      detectSessionInUrl: false,
       storageKey: SUPABASE_STORAGE_KEY,
     },
   });
@@ -207,20 +207,27 @@ export async function handleOAuthCallbackUrl(
   const client = getSupabaseClient();
   if (!client || !rawUrl) return { session: null, handled: false };
 
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { session: null, handled: false };
+  }
+  const hashParams = new URLSearchParams(parsed.hash ? parsed.hash.replace(/^#/, '') : '');
+  const queryParams = parsed.searchParams;
+
   const isCallback =
     rawUrl.startsWith(LUMO_ANDROID_REDIRECT_URL) ||
-    rawUrl.includes('code=') ||
-    rawUrl.includes('access_token=') ||
-    rawUrl.includes('error=');
+    queryParams.has('code') ||
+    queryParams.has('error') ||
+    hashParams.has('access_token') ||
+    hashParams.has('error');
 
   if (!isCallback) {
     return { session: null, handled: false };
   }
 
   try {
-    const parsed = new URL(rawUrl);
-    const hashParams = new URLSearchParams(parsed.hash ? parsed.hash.replace(/^#/, '') : '');
-    const queryParams = parsed.searchParams;
 
     const errDesc =
       queryParams.get('error_description') ||

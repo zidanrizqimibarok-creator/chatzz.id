@@ -1,8 +1,8 @@
 {
-  "version": "1.6",
-  "apkVersionCode": 160,
-  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.6.apk",
+  "version": "1.6.1",
+  "apkVersionCode": 161,
+  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.6.1.apk",
   "actionsUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/actions",
-  "notes": "Pembaruan Lumo v1.6: Integrasi Login Google melalui Supabase Auth, sinkronisasi profil & UUID pengguna, serta dukungan OAuth deep-link Android.",
-  "timestamp": 1765440000000
+  "notes": "Pembaruan Lumo v1.6.1: Perbaikan akurasi status Online/Offline real-time dan perbaikan konfigurasi Supabase untuk akses Web.",
+  "timestamp": 1765450000000
 }
