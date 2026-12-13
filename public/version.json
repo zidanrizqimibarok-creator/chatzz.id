@@ -1,8 +1,8 @@
 {
-  "version": "1.6.4",
-  "apkVersionCode": 164,
-  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.6.4.apk",
+  "version": "1.6.5",
+  "apkVersionCode": 165,
+  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.6.5.apk",
   "actionsUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/actions",
-  "notes": "Lumo v1.6.4: Layanan ditutup sementara untuk pemeliharaan (Maintenance) dan pembaruan aplikasi dihentikan.",
-  "timestamp": 1765620000000
+  "notes": "Lumo v1.6.5: Penutupan resmi aplikasi (16:30 WIB) — hitung mundur 3-2-1, ucapan terima kasih, & layar Maintenance Error 404.",
+  "timestamp": 1765621000000
 }

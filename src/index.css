@@ -854,6 +854,64 @@ body:-webkit-full-screen,
   animation: lumoBootRise 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes lumoCountdownPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+    filter: blur(8px);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.12);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes lumo404Glitch {
+  0%, 84%, 100% {
+    transform: translate(0, 0) skew(0deg);
+    text-shadow: -2px 0 rgba(244, 63, 94, 0.55), 2px 0 rgba(56, 189, 248, 0.55);
+  }
+  86% {
+    transform: translate(-3px, 1px) skew(-4deg);
+    text-shadow: 3px 0 rgba(244, 63, 94, 0.85), -3px 0 rgba(56, 189, 248, 0.85);
+  }
+  89% {
+    transform: translate(3px, -1px) skew(3deg);
+    text-shadow: -3px 0 rgba(244, 63, 94, 0.85), 3px 0 rgba(56, 189, 248, 0.85);
+  }
+  92% {
+    transform: translate(-2px, 0) skew(0deg);
+    text-shadow: 2px 0 rgba(244, 63, 94, 0.7), -2px 0 rgba(56, 189, 248, 0.7);
+  }
+}
+
+@keyframes lumo404Float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.lumo-countdown-pop {
+  animation: lumoCountdownPop 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lumo-404-glitch {
+  animation: lumo404Glitch 2.4s ease-in-out infinite;
+}
+
+.lumo-404-float {
+  animation: lumo404Float 3.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sticker-pop-enter,
   .sticker-anim-blush,
@@ -879,7 +937,10 @@ body:-webkit-full-screen,
   .canvas-particle-burst,
   .lumo-boot-halo,
   .lumo-boot-ring,
-  .lumo-boot-rise {
+  .lumo-boot-rise,
+  .lumo-countdown-pop,
+  .lumo-404-glitch,
+  .lumo-404-float {
     animation: none !important;
   }
 }
