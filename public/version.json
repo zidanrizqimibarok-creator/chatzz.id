@@ -1,8 +1,8 @@
 {
-  "version": "1.6.3",
-  "apkVersionCode": 163,
-  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.6.3.apk",
+  "version": "1.6.4",
+  "apkVersionCode": 164,
+  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/Lumo-v1.6.4.apk",
   "actionsUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/actions",
-  "notes": "Lumo v1.6.3: Integrasi Firebase FCM (google-services.json) untuk notifikasi push & panggilan masuk pada APK Android, ikon/channel notifikasi native, serta sinkronisasi akun Google.",
-  "timestamp": 1765616000000
+  "notes": "Lumo v1.6.4: Layanan ditutup sementara untuk pemeliharaan (Maintenance) dan pembaruan aplikasi dihentikan.",
+  "timestamp": 1765620000000
 }

@@ -5330,7 +5330,7 @@ export default function App() {
   return (
     <>
       {/* App Passcode Lock Screen */}
-      {isAppLocked && (
+      {!isMaintenance && isAppLocked && (
         <PasscodeModal
           isOpen={isAppLocked}
           savedPasscode={passcode}
@@ -5340,7 +5340,7 @@ export default function App() {
       )}
 
       {/* Passcode Setup Modal */}
-      {isSettingUpPasscode && (
+      {!isMaintenance && isSettingUpPasscode && (
         <PasscodeModal
           isOpen={isSettingUpPasscode}
           isSettingUp={true}
@@ -5366,7 +5366,7 @@ export default function App() {
         <MaintenanceOverlay isOpen={isMaintenance} />
 
         {/* Booting Progress Screen */}
-        {isBooting && (
+        {!isMaintenance && isBooting && (
           <BootScreen
             onComplete={() => {
               setIsBooting(false);
@@ -5377,7 +5377,7 @@ export default function App() {
         )}
 
         {/* Google Sign-In Gate (v1.6) */}
-        {!isBooting && !isAuthChecking && !supabaseSession && (
+        {!isMaintenance && !isBooting && !isAuthChecking && !supabaseSession && (
           <GoogleAuthScreen
             isOpen={true}
             isLoading={isGoogleAuthBusy}
@@ -6016,8 +6016,8 @@ export default function App() {
         onClose={() => setViewingStory(null)}
       />
 
-      {/* In-App OTA Update Modal */}
-      <InAppUpdateModal onShowToast={showToast} />
+      {/* In-App OTA Update Modal (disabled during maintenance/closure) */}
+      {!isMaintenance && <InAppUpdateModal onShowToast={showToast} />}
 
       {/* Toast Notification */}
       <Toast toast={toast} />

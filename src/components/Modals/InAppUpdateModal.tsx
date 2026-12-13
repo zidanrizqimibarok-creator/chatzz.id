@@ -6,6 +6,7 @@ import {
   LUMO_GITHUB_ACTIONS_URL,
   LUMO_GITHUB_RELEASES_URL,
 } from '../../config/version';
+import { LUMO_CHAT_SERVER_MAINTENANCE } from '../../config/serverStatus';
 import { isNativeApp } from '../../utils/webNotification';
 
 // Sumber pembaruan hanya dari repositori GitHub resmi Lumo (anti-spoofing)
@@ -89,6 +90,9 @@ export const InAppUpdateModal: React.FC<Props> = ({ onShowToast }) => {
 
   const checkForUpdates = useCallback(
     async (isManual = false) => {
+      if (LUMO_CHAT_SERVER_MAINTENANCE) {
+        return;
+      }
       if (isManual) {
         emitUpdateStatus({
           checking: true,
@@ -213,6 +217,7 @@ export const InAppUpdateModal: React.FC<Props> = ({ onShowToast }) => {
   );
 
   useEffect(() => {
+    if (LUMO_CHAT_SERVER_MAINTENANCE) return;
     checkForUpdates(false);
     const interval = setInterval(() => checkForUpdates(false), 20 * 60 * 1000);
 
@@ -245,7 +250,7 @@ export const InAppUpdateModal: React.FC<Props> = ({ onShowToast }) => {
     }, 650);
   };
 
-  if (!updateAvailable) return null;
+  if (LUMO_CHAT_SERVER_MAINTENANCE || !updateAvailable) return null;
 
   const nativeApk = isNativeApp();
   const needsApkUpgrade = nativeApk && remoteApkCode > LUMO_APK_VERSION_CODE;
