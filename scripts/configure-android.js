@@ -18,7 +18,7 @@ const variablesGradlePath = path.join(androidDir, 'variables.gradle');
 const keystoreSrcPath = path.join(rootDir, 'scripts/lumo-signing.keystore');
 const keystoreDestPath = path.join(appDir, 'lumo-signing.keystore');
 
-console.log('--- Configuring Android for Lumo v1.6.5 ---');
+console.log('--- Configuring Android for Lumo v1.6.6 ---');
 
 // 1. Copy deterministic Lumo signing keystore so every APK update installs cleanly without signature conflict
 if (fs.existsSync(keystoreSrcPath) && fs.existsSync(appDir)) {
@@ -174,8 +174,8 @@ if (hasGoogleServicesJson && fs.existsSync(rootBuildGradlePath)) {
 
 if (fs.existsSync(buildGradlePath)) {
   let gradle = fs.readFileSync(buildGradlePath, 'utf8');
-  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 165');
-  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.6.5"');
+  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 166');
+  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.6.6"');
 
   if (!gradle.includes('lumoSigning')) {
     const signingBlock = `    signingConfigs {
@@ -207,7 +207,7 @@ if (fs.existsSync(buildGradlePath)) {
   }
 
   fs.writeFileSync(buildGradlePath, gradle, 'utf8');
-  console.log('✓ build.gradle configured to Version 1.6.3 (versionCode 165) with release signing.');
+  console.log('✓ build.gradle configured to Version 1.6.3 (versionCode 166) with release signing.');
 }
 
 // 6. Add monochrome notification vector icon (ic_stat_lumo.xml) & notification color for Android
