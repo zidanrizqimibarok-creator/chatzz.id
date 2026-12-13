@@ -13,6 +13,14 @@ export type PushRegistrationState =
 
 let listenersInitialized = false;
 let currentPushState: PushRegistrationState = 'idle';
+let activeUserContext: { userId: string; lumoPin: string } | null = null;
+
+function notifyPushState(state: PushRegistrationState) {
+  currentPushState = state;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('lumo-push-state', { detail: state }));
+  }
+}
 
 export function getPushRegistrationState(): PushRegistrationState {
   return currentPushState;
@@ -60,6 +68,7 @@ export async function initBackgroundPush(userId: string, lumoPin: string): Promi
   if (!userId || !lumoPin || lumoPin === 'LV-NEW-USER') {
     return 'idle';
   }
+  activeUserContext = { userId, lumoPin };
 
   if (Capacitor.isNativePlatform()) {
     try {
@@ -68,14 +77,15 @@ export async function initBackgroundPush(userId: string, lumoPin: string): Promi
 
         PushNotifications.addListener('registration', (token: Token) => {
           if (token?.value) {
-            currentPushState = 'active_fcm';
             localStorage.setItem('lumo_fcm_token', token.value);
-            void savePushTokenToSupabase(userId, lumoPin, 'android_fcm', token.value);
+            notifyPushState('active_fcm');
+            const ctx = activeUserContext || { userId, lumoPin };
+            void savePushTokenToSupabase(ctx.userId, ctx.lumoPin, 'android_fcm', token.value);
           }
         }).catch(() => {});
 
         PushNotifications.addListener('registrationError', () => {
-          currentPushState = 'needs_firebase_config';
+          notifyPushState('needs_firebase_config');
         }).catch(() => {});
 
         PushNotifications.addListener(
@@ -133,14 +143,14 @@ export async function initBackgroundPush(userId: string, lumoPin: string): Promi
       await PushNotifications.register();
       const cachedToken = localStorage.getItem('lumo_fcm_token');
       if (cachedToken) {
-        currentPushState = 'active_fcm';
+        notifyPushState('active_fcm');
         void savePushTokenToSupabase(userId, lumoPin, 'android_fcm', cachedToken);
-      } else {
-        currentPushState = 'needs_firebase_config';
+      } else if (currentPushState !== 'needs_firebase_config') {
+        notifyPushState('idle');
       }
       return currentPushState;
     } catch {
-      currentPushState = 'needs_firebase_config';
+      notifyPushState('needs_firebase_config');
       return currentPushState;
     }
   }

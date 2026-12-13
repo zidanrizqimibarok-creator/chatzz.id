@@ -6,6 +6,9 @@
     "LocalNotifications": {
       "smallIcon": "ic_stat_lumo",
       "iconColor": "#0284c7"
+    },
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
     }
   }
 }

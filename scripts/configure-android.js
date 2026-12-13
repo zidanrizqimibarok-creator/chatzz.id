@@ -18,7 +18,7 @@ const variablesGradlePath = path.join(androidDir, 'variables.gradle');
 const keystoreSrcPath = path.join(rootDir, 'scripts/lumo-signing.keystore');
 const keystoreDestPath = path.join(appDir, 'lumo-signing.keystore');
 
-console.log('--- Configuring Android for Lumo v1.6.2 ---');
+console.log('--- Configuring Android for Lumo v1.6.3 ---');
 
 // 1. Copy deterministic Lumo signing keystore so every APK update installs cleanly without signature conflict
 if (fs.existsSync(keystoreSrcPath) && fs.existsSync(appDir)) {
@@ -115,6 +115,22 @@ if (fs.existsSync(manifestPath)) {
     }
   }
 
+  // Register FCM default notification icon, color & channel when app is closed
+  if (!manifest.includes('com.google.firebase.messaging.default_notification_icon') && manifest.includes('</application>')) {
+    const fcmMetaData = `
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_lumo" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/lumo_notif_color" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="lumo_messages" />`;
+    manifest = manifest.replace('</application>', `${fcmMetaData}\n    </application>`);
+    console.log('✓ Added FCM default notification icon, color & channel metadata to AndroidManifest.xml.');
+  }
+
   fs.writeFileSync(manifestPath, manifest, 'utf8');
   console.log('✓ AndroidManifest.xml updated with notifications, OAuth deep-link, background wake, camera, audio & GPU acceleration.');
 } else {
@@ -158,8 +174,8 @@ if (hasGoogleServicesJson && fs.existsSync(rootBuildGradlePath)) {
 
 if (fs.existsSync(buildGradlePath)) {
   let gradle = fs.readFileSync(buildGradlePath, 'utf8');
-  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 162');
-  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.6.2"');
+  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 163');
+  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.6.3"');
 
   if (!gradle.includes('lumoSigning')) {
     const signingBlock = `    signingConfigs {
@@ -191,11 +207,23 @@ if (fs.existsSync(buildGradlePath)) {
   }
 
   fs.writeFileSync(buildGradlePath, gradle, 'utf8');
-  console.log('✓ build.gradle configured to Version 1.6.2 (versionCode 162) with release signing.');
+  console.log('✓ build.gradle configured to Version 1.6.3 (versionCode 163) with release signing.');
 }
 
-// 6. Add monochrome notification vector icon (ic_stat_lumo.xml) for Android notification bar
+// 6. Add monochrome notification vector icon (ic_stat_lumo.xml) & notification color for Android
 if (fs.existsSync(resPath)) {
+  const valuesDir = path.join(resPath, 'values');
+  if (!fs.existsSync(valuesDir)) {
+    fs.mkdirSync(valuesDir, { recursive: true });
+  }
+  const lumoColorsXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="lumo_notif_color">#0284C7</color>
+</resources>
+`;
+  fs.writeFileSync(path.join(valuesDir, 'lumo_colors.xml'), lumoColorsXml, 'utf8');
+  console.log('✓ Added Android notification color resource (lumo_notif_color).');
+
   const drawableDir = path.join(resPath, 'drawable');
   if (!fs.existsSync(drawableDir)) {
     fs.mkdirSync(drawableDir, { recursive: true });

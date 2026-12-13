@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "1010442330183",
+    "project_id": "lumo-id-f56fe",
+    "storage_bucket": "lumo-id-f56fe.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1010442330183:android:69c40129d7c4686a79d162",
+        "android_client_info": {
+          "package_name": "Lumo.id"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDZKljbpuWuOo__YzAoCoJ37W7lpWi8Gz4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1010442330183:android:1f206c8114eb37dc79d162",
+        "android_client_info": {
+          "package_name": "Lumo.id15"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDZKljbpuWuOo__YzAoCoJ37W7lpWi8Gz4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1010442330183:android:51b9adbfd7902bfc79d162",
+        "android_client_info": {
+          "package_name": "id.lumo.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDZKljbpuWuOo__YzAoCoJ37W7lpWi8Gz4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -4392,6 +4392,12 @@ export default function App() {
     };
     window.addEventListener('lumo-open-chat', handleOpenFromNotif);
 
+    const handlePushStateEvent = (ev: Event) => {
+      const next = (ev as CustomEvent<PushRegistrationState>).detail;
+      if (next) setPushState(next);
+    };
+    window.addEventListener('lumo-push-state', handlePushStateEvent);
+
     let backHandle: { remove: () => Promise<void> } | null = null;
     let disposed = false;
     try {
@@ -4428,6 +4434,7 @@ export default function App() {
     return () => {
       disposed = true;
       window.removeEventListener('lumo-open-chat', handleOpenFromNotif);
+      window.removeEventListener('lumo-push-state', handlePushStateEvent);
       backHandle?.remove().catch(() => {});
     };
   }, []);
