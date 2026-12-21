@@ -74,7 +74,7 @@ export async function hydrateCloudAccountData(
     const groups: GroupRoom[] = Array.isArray(groupsRes.data)
       ? groupsRes.data.map((row: any) => ({
           id: String(row.group_id),
-          name: String(row.name || 'Grup Lumo'),
+          name: String(row.name || 'Grup Lyinqi Chat'),
           members: Array.isArray(row.members) ? row.members : [],
           creatorPin: String(row.created_by || myPin),
           createdAt: Number(row.created_at_ms) || Date.now(),

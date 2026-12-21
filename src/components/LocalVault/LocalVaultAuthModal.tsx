@@ -215,7 +215,7 @@ export const LocalVaultAuthModal: React.FC<Props> = ({
         {/* Header Branding */}
         <div className="flex flex-col items-center text-center mb-5">
           <LumoLogo size="lg" className="mb-3" />
-          <h2 className="text-lg font-bold tracking-tight">Lumo by Lynq</h2>
+          <h2 className="text-lg font-bold tracking-tight">Lyinqi Chat</h2>
           <span className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-500 border border-sky-400/25">
             <i className="fa-solid fa-shield-halved text-[10px]"></i>
             {existingAccount ? 'Akun Terikat · Mode 1 Akun Ketat' : 'Brankas Identitas Lokal Aman'}
@@ -275,7 +275,7 @@ export const LocalVaultAuthModal: React.FC<Props> = ({
               onClick={() => onAuthSuccess(createdInfo.session)}
               className="ios-btn-primary w-full"
             >
-              Masuk ke Lumo
+              Masuk ke Lyinqi Chat
             </button>
           </div>
         ) : confirmResetAccount ? (
@@ -290,7 +290,7 @@ export const LocalVaultAuthModal: React.FC<Props> = ({
                 <span className="font-mono font-semibold text-rose-600">
                   {existingAccount?.accountId || 'lokal'}
                 </span>{' '}
-                beserta kontak dan riwayat chat di perangkat ini akan dihapus agar kamu bisa membuat akun Lumo baru.
+                beserta kontak dan riwayat chat di perangkat ini akan dihapus agar kamu bisa membuat akun Lyinqi Chat baru.
               </p>
             </div>
 
@@ -344,7 +344,7 @@ export const LocalVaultAuthModal: React.FC<Props> = ({
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Contoh: LumoAman2026"
+                  placeholder="Contoh: LyinqiAman2026"
                   className="ios-input pr-11"
                 />
                 <button
@@ -545,7 +545,7 @@ export const LocalVaultAuthModal: React.FC<Props> = ({
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Contoh: LumoAman2026"
+                  placeholder="Contoh: LyinqiAman2026"
                   className="ios-input pr-11"
                 />
                 <button

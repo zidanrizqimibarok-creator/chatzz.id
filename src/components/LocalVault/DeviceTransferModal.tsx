@@ -257,7 +257,7 @@ export const DeviceTransferModal: React.FC<Props> = ({
       if (nav.share && (!nav.canShare || nav.canShare({ files: [file] }))) {
         await nav.share({
           title: 'LocalVault Transfer Akun',
-          text: `Berkas transfer terenkripsi Lumo (${currentAccountId})`,
+          text: `Berkas transfer terenkripsi Lyinqi Chat (${currentAccountId})`,
           files: [file],
         });
         setSuccessMsg('Berkas dikirim melalui Nearby Share / Bluetooth!');

@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 
-let originalTitle = (typeof document !== 'undefined' && document.title) || 'Lumo by Lynq';
+let originalTitle = (typeof document !== 'undefined' && document.title) || 'Lyinqi Chat';
 let blinkInterval: ReturnType<typeof setInterval> | null = null;
 let unreadCounter = 0;
 let nativeChannelReady = false;
@@ -74,8 +74,8 @@ async function ensureNativeChannel(): Promise<void> {
   try {
     await LocalNotifications.createChannel({
       id: 'lumo_messages',
-      name: 'Pesan Lumo',
-      description: 'Notifikasi pesan masuk langsung dari Lumo',
+      name: 'Pesan Lyinqi Chat',
+      description: 'Notifikasi pesan masuk langsung dari Lyinqi Chat',
       importance: 5,
       visibility: 1,
       vibration: true,
@@ -85,7 +85,7 @@ async function ensureNativeChannel(): Promise<void> {
     });
     await LocalNotifications.createChannel({
       id: 'lumo_calls',
-      name: 'Panggilan Suara Lumo',
+      name: 'Panggilan Suara Lyinqi Chat',
       description: 'Notifikasi panggilan suara masuk prioritas tinggi',
       importance: 5,
       visibility: 1,
@@ -143,7 +143,7 @@ export async function requestNotificationPermissionDetailed(): Promise<Notificat
           granted: true,
           permission: 'granted',
           reason: 'granted',
-          message: 'Notifikasi aplikasi Lumo sudah aktif di perangkat Anda!',
+          message: 'Notifikasi aplikasi Lyinqi Chat sudah aktif di perangkat Anda!',
         };
       }
 
@@ -154,7 +154,7 @@ export async function requestNotificationPermissionDetailed(): Promise<Notificat
           granted: true,
           permission: 'granted',
           reason: 'granted',
-          message: 'Notifikasi Lumo berhasil diaktifkan di HP Anda!',
+          message: 'Notifikasi Lyinqi Chat berhasil diaktifkan di HP Anda!',
         };
       }
 
@@ -164,14 +164,14 @@ export async function requestNotificationPermissionDetailed(): Promise<Notificat
         permission: 'denied',
         reason: 'denied_by_system',
         message:
-          'Izin notifikasi ditolak sistem Android. Buka Setelan HP → Aplikasi → Lumo → Notifikasi → aktifkan Izinkan Notifikasi.',
+          'Izin notifikasi ditolak sistem Android. Buka Setelan HP → Aplikasi → Lyinqi Chat → Notifikasi → aktifkan Izinkan Notifikasi.',
       };
     } catch {
       return {
         granted: false,
         permission: 'denied',
         reason: 'denied_by_system',
-        message: 'Pastikan izin Notifikasi diaktifkan di Setelan Aplikasi Lumo pada HP Anda.',
+        message: 'Pastikan izin Notifikasi diaktifkan di Setelan Aplikasi Lyinqi Chat pada HP Anda.',
       };
     }
   }
@@ -182,7 +182,7 @@ export async function requestNotificationPermissionDetailed(): Promise<Notificat
       granted: false,
       permission: 'unsupported',
       reason: 'unsupported',
-      message: 'Perangkat ini memakai notifikasi suara & banner di dalam Lumo.',
+      message: 'Perangkat ini memakai notifikasi suara & banner di dalam Lyinqi Chat.',
     };
   }
 
@@ -200,7 +200,7 @@ export async function requestNotificationPermissionDetailed(): Promise<Notificat
       granted: true,
       permission: 'granted',
       reason: 'granted',
-      message: 'Notifikasi pesan Lumo sudah aktif!',
+      message: 'Notifikasi pesan Lyinqi Chat sudah aktif!',
     };
   }
 
@@ -211,7 +211,7 @@ export async function requestNotificationPermissionDetailed(): Promise<Notificat
       permission: 'denied',
       reason: inFrame ? 'iframe_blocked' : 'denied_by_system',
       message: inFrame
-        ? 'Tampilan tersemat membatasi pop-up izin. Buka Lumo di tab penuh atau aktifkan izin Notifikasi di pengaturan situs browser.'
+        ? 'Tampilan tersemat membatasi pop-up izin. Buka Lyinqi Chat di tab penuh atau aktifkan izin Notifikasi di pengaturan situs browser.'
         : 'Izin notifikasi diblokir browser. Buka pengaturan situs di bilah alamat → Notifikasi → ubah ke Izinkan.',
     };
   }
@@ -244,7 +244,7 @@ export async function requestNotificationPermissionDetailed(): Promise<Notificat
       granted: true,
       permission: 'granted',
       reason: 'granted',
-      message: 'Notifikasi Lumo berhasil diaktifkan!',
+      message: 'Notifikasi Lyinqi Chat berhasil diaktifkan!',
     };
   }
 
@@ -256,7 +256,7 @@ export async function requestNotificationPermissionDetailed(): Promise<Notificat
       granted: false,
       permission: res,
       reason: 'iframe_blocked',
-      message: 'Pop-up izin dibatasi mode pratinjau. Buka Lumo di tab penuh atau izinkan notifikasi dari ikon gembok/pengaturan situs.',
+      message: 'Pop-up izin dibatasi mode pratinjau. Buka Lyinqi Chat di tab penuh atau izinkan notifikasi dari ikon gembok/pengaturan situs.',
     };
   }
 
@@ -399,7 +399,7 @@ export function showIncomingCallNotification(
             {
               id: CALL_NOTIF_ID,
               title: `Panggilan Suara Masuk · ${callerName}`,
-              body: 'Ketuk untuk membuka Lumo dan mengangkat telepon',
+              body: 'Ketuk untuk membuka Lyinqi Chat dan mengangkat telepon',
               channelId: 'lumo_calls',
               smallIcon: 'ic_stat_lumo',
               iconColor: '#10b981',
@@ -419,7 +419,7 @@ export function showIncomingCallNotification(
   }
 
   const title = `Panggilan Suara Masuk · ${callerName}`;
-  const body = 'Ketuk untuk membuka Lumo dan mengangkat telepon';
+  const body = 'Ketuk untuk membuka Lyinqi Chat dan mengangkat telepon';
   const tag = `lumo_call_${callerPin}`;
 
   if ('serviceWorker' in navigator) {
@@ -477,7 +477,7 @@ export function startTitleBlink(senderName: string, unreadCount = 1) {
   unreadCounter = unreadCount;
   if (blinkInterval) return;
 
-  originalTitle = 'Lumo by Lynq';
+  originalTitle = 'Lyinqi Chat';
   let toggle = false;
 
   blinkInterval = setInterval(() => {
@@ -497,7 +497,7 @@ export function stopTitleBlink() {
   }
   unreadCounter = 0;
   if (typeof document !== 'undefined') {
-    document.title = 'Lumo by Lynq';
+    document.title = 'Lyinqi Chat';
   }
 }
 

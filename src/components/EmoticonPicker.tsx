@@ -115,7 +115,7 @@ export const EmoticonPicker: React.FC<Props> = ({
 
       <p className="text-[10px] opacity-65 mt-2.5 pt-2 border-t border-slate-400/15">
         {sendMode === 'sticker'
-          ? 'Ketuk emoji untuk kirim sebagai stiker animasi Lumo.'
+          ? 'Ketuk emoji untuk kirim sebagai stiker animasi Lyinqi Chat.'
           : 'Kirim 1–3 emoji saja untuk animasi stiker otomatis.'}
       </p>
     </div>

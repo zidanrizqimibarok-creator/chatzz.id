@@ -135,7 +135,7 @@ export async function signUp(
   const device: LocalVaultDevice = {
     deviceId,
     accountId,
-    deviceName: deviceName.trim() || 'Perangkat Lumo',
+    deviceName: deviceName.trim() || 'Perangkat Lyinqi Chat',
     registeredAt: now,
     lastActive: now,
   };
@@ -370,7 +370,7 @@ export function getCurrentSession(): LocalVaultSession | null {
       if (savedName || savedPin) {
         const fallbackSession: LocalVaultSession = {
           accountId: savedPin || 'LV-AUTO-USER',
-          username: savedName || 'Lumo User',
+          username: savedName || 'Lyinqi User',
           deviceId: localStorage.getItem('chatzz_device_id') || 'DEV-AUTO',
           deviceName: 'Lumo Device',
           unlockedAt: Date.now(),

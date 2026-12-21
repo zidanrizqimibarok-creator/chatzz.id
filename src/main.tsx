@@ -23,7 +23,7 @@ class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('Lumo Uncaught Error:', error, errorInfo);
+    console.error('Lyinqi Chat Uncaught Error:', error, errorInfo);
   }
 
   public render() {
@@ -34,7 +34,7 @@ class ErrorBoundary extends Component<Props, State> {
             <div className="w-12 h-12 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center mx-auto text-xl">
               <i className="fa-solid fa-triangle-exclamation"></i>
             </div>
-            <h2 className="text-base font-bold">Lumo Memuat Ulang Sesi</h2>
+            <h2 className="text-base font-bold">Lyinqi Chat Memuat Ulang Sesi</h2>
             <p className="text-xs text-slate-300 leading-relaxed">
               Terdeteksi gangguan pemulihan data lokal. Ketuk di bawah untuk memuat ulang obrolan dengan aman.
             </p>
@@ -45,7 +45,7 @@ class ErrorBoundary extends Component<Props, State> {
               }}
               className="w-full py-3 rounded-full bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition shadow-md"
             >
-              Muat Ulang Lumo Sekarang
+              Muat Ulang Lyinqi Chat Sekarang
             </button>
           </div>
         </div>

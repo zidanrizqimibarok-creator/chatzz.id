@@ -1,4 +1,4 @@
-// Service Worker for Lumo by Lynq — Background Messages & Incoming Call Notifications
+// Service Worker for Lyinqi Chat — Background Messages & Incoming Call Notifications
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
@@ -13,7 +13,7 @@ self.addEventListener('push', (event) => {
     payload = event.data ? event.data.json() : {};
   } catch {
     try {
-      payload = { body: event.data ? event.data.text() : 'Pesan baru masuk di Lumo' };
+      payload = { body: event.data ? event.data.text() : 'Pesan baru masuk di Lyinqi Chat' };
     } catch {
       payload = {};
     }
@@ -25,7 +25,7 @@ self.addEventListener('push', (event) => {
   const title =
     notif.title ||
     data.title ||
-    (isCall ? `Panggilan Suara · ${data.senderName || 'Lumo'}` : data.senderName || 'Lumo');
+    (isCall ? `Panggilan Suara · ${data.senderName || 'Lyinqi Chat'}` : data.senderName || 'Lyinqi Chat');
   const body =
     notif.body ||
     data.body ||

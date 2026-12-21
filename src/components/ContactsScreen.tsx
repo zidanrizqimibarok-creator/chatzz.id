@@ -203,7 +203,7 @@ export const ContactsScreen: React.FC<Props> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari obrolan atau ID Lumo"
+            placeholder="Cari obrolan atau ID Lyinqi Chat"
             className="w-full jelly-glass pl-10 pr-9 py-2.5 rounded-full text-[13px] outline-none transition placeholder:opacity-55"
           />
           {searchQuery && (
@@ -371,7 +371,7 @@ export const ContactsScreen: React.FC<Props> = ({
                   ? 'Buat ruang grup untuk mengobrol bersama beberapa kontak sekaligus.'
                   : filterType === 'unread'
                   ? 'Tidak ada pesan belum dibaca saat ini.'
-                  : 'Tambahkan kontak dengan ID Lumo atau buka Ruang Publik untuk mengobrol bersama.'}
+                  : 'Tambahkan kontak dengan ID Lyinqi Chat atau buka Ruang Publik untuk mengobrol bersama.'}
               </p>
               {filterType === 'all' && (
                 <div className="flex items-center gap-2 mt-4">

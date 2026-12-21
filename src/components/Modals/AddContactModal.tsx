@@ -17,7 +17,7 @@ export const AddContactModal: React.FC<Props> = ({ isOpen, onClose, onAddContact
     setErrorMsg('');
     const trimmed = pin.trim().toUpperCase();
     if (!trimmed || trimmed.length < 6 || trimmed.length > 16) {
-      setErrorMsg('Masukkan ID Lumo yang valid (contoh: LV-82K9-XP41).');
+      setErrorMsg('Masukkan ID Lyinqi Chat yang valid (contoh: LV-82K9-XP41).');
       return;
     }
     onAddContact(trimmed, customName.trim() || undefined);
@@ -41,7 +41,7 @@ export const AddContactModal: React.FC<Props> = ({ isOpen, onClose, onAddContact
           </button>
         </div>
         <p className="text-xs opacity-65 mb-3">
-          Masukkan ID Lumo dan beri nama panggilan sesuai keinginanmu (seperti kontak WhatsApp).
+          Masukkan ID Lyinqi Chat dan beri nama panggilan sesuai keinginanmu (seperti kontak WhatsApp).
         </p>
 
         {errorMsg && (
@@ -53,7 +53,7 @@ export const AddContactModal: React.FC<Props> = ({ isOpen, onClose, onAddContact
         <div className="space-y-3 mb-4">
           <div>
             <label className="text-[11px] font-semibold opacity-65 uppercase tracking-wider block mb-1">
-              ID Lumo Teman
+              ID Lyinqi Chat Teman
             </label>
             <input
               type="text"

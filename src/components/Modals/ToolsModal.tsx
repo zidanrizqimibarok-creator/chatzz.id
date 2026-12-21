@@ -58,8 +58,8 @@ export const ToolsModal: React.FC<Props> = ({
   autoLockOption = 0,
   accountId,
   deviceId,
-  accountName = 'Lumo User',
-  accountStatus = 'Tersedia di Lumo',
+  accountName = 'Lyinqi User',
+  accountStatus = 'Tersedia di Lyinqi Chat',
   avatarUrl,
   googleEmail,
   supabaseUuid,
@@ -121,7 +121,7 @@ export const ToolsModal: React.FC<Props> = ({
       if (res.granted) {
         await onRefreshPush?.();
         showWebNotification(
-          'Notifikasi Lumo Aktif',
+          'Notifikasi Lyinqi Chat Aktif',
           'Anda akan menerima pemberitahuan saat ada pesan & panggilan masuk!'
         );
         playMessageSound('lumo-chime');
@@ -132,7 +132,7 @@ export const ToolsModal: React.FC<Props> = ({
   const jellyThemes: { id: AppTheme; label: string; desc: string; swatch: string }[] = [
     {
       id: 'jelly-blue',
-      label: 'Lumo Jelly Biru (Bawaan)',
+      label: 'Lyinqi Jelly Biru (Bawaan)',
       desc: 'Kaca cair tembus pandang & gradasi biru kristal',
       swatch: 'from-sky-400 to-blue-600',
     },
@@ -194,7 +194,7 @@ export const ToolsModal: React.FC<Props> = ({
                   ? 'Privasi & Keamanan'
                   : activeSubView === 'notif'
                   ? 'Notifikasi & Suara'
-                  : 'Pengaturan Lumo'}
+                  : 'Pengaturan Lyinqi Chat'}
               </h3>
               <p className="text-[11px] opacity-65">
                 {activeSubView === 'main' ? 'Pengaturan akun, tampilan & obrolan' : 'Sesuaikan preferensi Anda'}
@@ -490,7 +490,7 @@ export const ToolsModal: React.FC<Props> = ({
                         </div>
                         <div className="min-w-0">
                           <div className="text-xs font-semibold">
-                            Pembaruan Lumo (v{LUMO_APP_VERSION})
+                            Pembaruan Lyinqi Chat (v{LUMO_APP_VERSION})
                           </div>
                           <div className="text-[11px] opacity-65 truncate">
                             {updateStatus?.message || 'Ketuk untuk memeriksa rilis baru dari GitHub'}
@@ -666,14 +666,14 @@ export const ToolsModal: React.FC<Props> = ({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-bold">
-                      {nativeApk ? 'Notifikasi Aplikasi Lumo' : 'Notifikasi Perangkat'}
+                      {nativeApk ? 'Notifikasi Aplikasi Lyinqi Chat' : 'Notifikasi Perangkat'}
                     </div>
                     <div className="text-[11px] opacity-65 mt-0.5">
                       {notifPermission === 'granted'
                         ? 'Aktif untuk pesan baru masuk'
                         : notifPermission === 'denied'
                         ? nativeApk
-                          ? 'Diblokir di Setelan HP (Aplikasi → Lumo)'
+                          ? 'Diblokir di Setelan HP (Aplikasi → Lyinqi Chat)'
                           : 'Diblokir di pengaturan browser'
                         : 'Ketuk Izinkan untuk mengaktifkan pemberitahuan'}
                     </div>

@@ -11,7 +11,7 @@ export interface WallpaperOption {
 export const WALLPAPER_PRESETS: WallpaperOption[] = [
   {
     id: 'jelly-aurora',
-    name: 'Lumo Aurora Transparan',
+    name: 'Lyinqi Aurora Transparan',
     category: 'Liquid Jelly',
     style: {
       background:

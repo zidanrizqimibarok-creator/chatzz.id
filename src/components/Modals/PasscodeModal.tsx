@@ -60,7 +60,7 @@ export const PasscodeModal: React.FC<Props> = ({
         </h3>
         <p className="text-xs opacity-65 mb-5">
           {isSettingUp
-            ? 'Masukkan 4 angka untuk mengunci Lumo'
+            ? 'Masukkan 4 angka untuk mengunci Lyinqi Chat'
             : 'Masukkan 4-digit PIN untuk membuka'}
         </p>
 

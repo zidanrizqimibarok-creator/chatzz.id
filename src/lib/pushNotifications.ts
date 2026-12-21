@@ -95,12 +95,12 @@ export async function initBackgroundPush(userId: string, lumoPin: string): Promi
             const eventType = data.eventType || 'CHAT';
             if (eventType === 'WEBRTC_OFFER') {
               showIncomingCallNotification(
-                data.senderName || notif.title || 'Lumo',
+                data.senderName || notif.title || 'Lyinqi Chat',
                 data.senderPin || ''
               );
             } else {
               showWebNotification(
-                notif.title || data.senderName || 'Lumo',
+                notif.title || data.senderName || 'Lyinqi Chat',
                 notif.body || 'Pesan baru masuk',
                 '/logo.png',
                 { pin: data.senderPin || '', groupId: data.groupId || '' }

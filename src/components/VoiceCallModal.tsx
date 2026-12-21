@@ -43,7 +43,7 @@ export const VoiceCallModal: React.FC<Props> = ({
     <div className="ios-backdrop">
       <div className="ios-sheet p-6 text-center flex flex-col items-center justify-between h-[430px]">
         <div className="w-full flex justify-between items-center text-xs">
-          <span className="font-semibold opacity-65">Audio Lumo</span>
+          <span className="font-semibold opacity-65">Audio Lyinqi Chat</span>
           <span className="font-mono font-bold text-sky-500 tabular-nums">{timerStr}</span>
         </div>
 

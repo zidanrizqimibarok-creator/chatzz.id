@@ -294,7 +294,7 @@ export const GroupChatScreen: React.FC<Props> = ({
         const who = getMemberDisplayName(m.sender, m.senderName);
         return `[${m.time}] ${who}: ${m.text}`;
       });
-    const blob = new Blob([`Transkrip Grup Lumo "${group.name}"\n\n${lines.join('\n')}`], {
+    const blob = new Blob([`Transkrip Grup Lyinqi Chat "${group.name}"\n\n${lines.join('\n')}`], {
       type: 'text/plain;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);

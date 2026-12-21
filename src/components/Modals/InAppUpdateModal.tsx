@@ -179,7 +179,7 @@ export const InAppUpdateModal: React.FC<Props> = ({ onShowToast }) => {
               releasesUrl: LUMO_GITHUB_RELEASES_URL,
               message: msg,
             });
-            onShowToast('Aplikasi Terkini', `Lumo v${LUMO_APP_VERSION} sudah paling baru.`);
+            onShowToast('Aplikasi Terkini', `Lyinqi Chat v${LUMO_APP_VERSION} sudah paling baru.`);
           }
           return;
         }
@@ -209,7 +209,7 @@ export const InAppUpdateModal: React.FC<Props> = ({ onShowToast }) => {
             releasesUrl: LUMO_GITHUB_RELEASES_URL,
             message: msg,
           });
-          onShowToast('Pemeriksaan Selesai', `Lumo berada di versi v${LUMO_APP_VERSION}.`);
+          onShowToast('Pemeriksaan Selesai', `Lyinqi Chat berada di versi v${LUMO_APP_VERSION}.`);
         }
       }
     },
@@ -231,7 +231,7 @@ export const InAppUpdateModal: React.FC<Props> = ({ onShowToast }) => {
   }, [checkForUpdates]);
 
   const handleApplyWebOta = async () => {
-    onShowToast('Memperbarui Lumo', 'Menerapkan pembaruan terbaru...');
+    onShowToast('Memperbarui Lyinqi Chat', 'Menerapkan pembaruan terbaru...');
     try {
       if ('caches' in window) {
         const keys = await caches.keys();
@@ -263,9 +263,9 @@ export const InAppUpdateModal: React.FC<Props> = ({ onShowToast }) => {
         </div>
 
         <div className="space-y-1.5">
-          <h3 className="font-bold text-lg">Pembaruan Lumo Tersedia!</h3>
+          <h3 className="font-bold text-lg">Pembaruan Lyinqi Chat Tersedia!</h3>
           <p className="text-xs opacity-75 leading-relaxed">
-            Versi baru <strong>v{latestVersion}</strong> telah tersedia di GitHub resmi Lumo.{' '}
+            Versi baru <strong>v{latestVersion}</strong> telah tersedia di GitHub resmi Lyinqi Chat.{' '}
             {needsApkUpgrade
               ? 'Unduh & pasang langsung di HP Anda—tanda tangan konsisten menjaga data chat tetap aman.'
               : 'Muat ulang aplikasi sekarang untuk menerapkan pembaruan terbaru.'}

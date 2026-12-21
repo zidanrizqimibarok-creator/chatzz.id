@@ -38,7 +38,7 @@ export const GoogleAuthScreen: React.FC<Props> = ({
         <div className="flex flex-col items-center text-center space-y-3">
           <LumoLogo size="xl" className="!w-20 !h-20 !rounded-[24px] shadow-lg" />
           <div className="space-y-1">
-            <h1 className="text-xl font-extrabold tracking-tight">Masuk ke Lumo</h1>
+            <h1 className="text-xl font-extrabold tracking-tight">Masuk ke Lyinqi Chat</h1>
             <p className="text-xs opacity-70 leading-relaxed max-w-[260px] mx-auto">
               Obrolan pribadi dan grup waktu nyata dengan identitas Google yang terhubung aman.
             </p>
@@ -101,7 +101,7 @@ export const GoogleAuthScreen: React.FC<Props> = ({
 
           {hasLocalChats && (
             <p className="text-[11px] opacity-65 text-center leading-relaxed px-2">
-              Riwayat obrolan &amp; kontak Lumo di perangkat ini tetap aman dan akan langsung terhubung setelah masuk.
+              Riwayat obrolan &amp; kontak Lyinqi Chat di perangkat ini tetap aman dan akan langsung terhubung setelah masuk.
             </p>
           )}
         </div>
@@ -133,7 +133,7 @@ export const GoogleAuthScreen: React.FC<Props> = ({
 
       {/* Quiet footer signature */}
       <div className="text-center space-y-0.5 pt-4">
-        <span className="text-[11px] font-medium opacity-45 block">Lumo v1.6 · by Lynq</span>
+        <span className="text-[11px] font-medium opacity-45 block">Lyinqi Chat v1.7</span>
       </div>
     </div>
   );

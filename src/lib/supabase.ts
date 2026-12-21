@@ -134,7 +134,7 @@ export function extractGoogleUserProfile(user: User, lumoPin = ''): GoogleProfil
   const fullName =
     (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
     (typeof meta.name === 'string' && meta.name.trim()) ||
-    (email ? email.split('@')[0] : 'Pengguna Lumo');
+    (email ? email.split('@')[0] : 'Pengguna Lyinqi');
   const avatarUrl =
     (typeof meta.avatar_url === 'string' && meta.avatar_url.trim()) ||
     (typeof meta.picture === 'string' && meta.picture.trim()) ||
@@ -380,7 +380,7 @@ export async function resolveAndSyncLumoIdentity(user: User): Promise<SyncedIden
     accountId: resolvedPin,
     username: localStorage.getItem('chatzz_user_name') || profile.fullName,
     deviceId,
-    deviceName: Capacitor.isNativePlatform() ? 'Android Lumo' : 'Web Browser',
+    deviceName: Capacitor.isNativePlatform() ? 'Android Lyinqi Chat' : 'Web Browser',
     unlockedAt: Date.now(),
   };
 

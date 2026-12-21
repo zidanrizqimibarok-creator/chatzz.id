@@ -43,7 +43,7 @@ interface Props {
 
 const QUICK_PUBLIC_REPLIES = [
   'Halo semua! 👋',
-  'Salam kenal dari Lumo ✨',
+  'Salam kenal dari Lyinqi Chat ✨',
   'Ada yang online? 👀',
   'Mantap! 👍',
   'Yuk chat pribadi 💬',
@@ -420,7 +420,7 @@ export const GlobalChatScreen: React.FC<Props> = ({
             const knownContact = contacts.find((c) => c.pin === safeSenderPin);
             const safeSenderName = knownContact
               ? knownContact.customNickname || knownContact.name
-              : m.senderName || 'Pengguna Lumo';
+              : m.senderName || 'Pengguna Lyinqi';
             const safeText = typeof m.text === 'string' ? m.text : '';
             const isMe = safeSenderPin === myPin;
             const stickerInfo = parseEmojiSticker(safeText);

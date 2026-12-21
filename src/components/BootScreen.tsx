@@ -49,10 +49,9 @@ export const BootScreen: React.FC<Props> = ({ onComplete, onUserInteraction }) =
         </div>
       </div>
 
-      {/* Quiet bottom brand signature (WhatsApp/Telegram style) */}
+      {/* Quiet bottom brand signature */}
       <div className="flex flex-col items-center gap-0.5 text-center">
-        <span className="text-[11px] font-medium opacity-45 tracking-wide">from</span>
-        <span className="text-sm font-bold tracking-tight opacity-85">Lynq</span>
+        <span className="text-base font-extrabold tracking-tight opacity-90">Lyinqi Chat</span>
       </div>
     </div>
   );

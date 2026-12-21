@@ -155,9 +155,9 @@ Deno.serve(async (req) => {
     const isCall = body.eventType === 'WEBRTC_OFFER';
     const notifTitle =
       body.title ||
-      (isCall ? `Panggilan Suara Masuk · ${body.senderName}` : body.senderName || 'Pesan Lumo');
+      (isCall ? `Panggilan Suara Masuk · ${body.senderName}` : body.senderName || 'Pesan Lyinqi Chat');
     const notifBody =
-      body.body || (isCall ? 'Ketuk untuk mengangkat panggilan suara Lumo' : 'Pesan baru masuk');
+      body.body || (isCall ? 'Ketuk untuk mengangkat panggilan suara Lyinqi Chat' : 'Pesan baru masuk');
 
     let sentCount = 0;
     const staleIds: string[] = [];

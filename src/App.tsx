@@ -135,11 +135,11 @@ export default function App() {
   const [myName, setMyName] = useState<string>(() => {
     return (
       localStorage.getItem('chatzz_user_name') ||
-      (myPin ? `User_${myPin.substring(2, 6)}` : 'Pengguna Lumo')
+      (myPin ? `User_${myPin.substring(2, 6)}` : 'Pengguna Lyinqi')
     );
   });
   const [myStatus, setMyStatus] = useState<string>(() => {
-    return localStorage.getItem('chatzz_user_status') || 'Tersedia di Lumo';
+    return localStorage.getItem('chatzz_user_status') || 'Tersedia di Lyinqi Chat';
   });
   const [myPresence, setMyPresence] = useState<Presence>(() => {
     return (localStorage.getItem('chatzz_user_presence') as Presence) || 'online';
@@ -198,7 +198,13 @@ export default function App() {
   // App System & Overlay States
   const [isBooting, setIsBooting] = useState<boolean>(true);
   const [isMaintenance, setIsMaintenance] = useState<boolean>(() => {
-    return LUMO_CHAT_SERVER_MAINTENANCE || localStorage.getItem('chatzz_server_shutdown') === 'true';
+    if (!LUMO_CHAT_SERVER_MAINTENANCE) {
+      try {
+        localStorage.removeItem('chatzz_server_shutdown');
+      } catch {}
+      return false;
+    }
+    return true;
   });
   const [toast, setToast] = useState<ToastInfo | null>(null);
   const [debugLogs, setDebugLogs] = useState<string[]>([]);
@@ -264,7 +270,7 @@ export default function App() {
               ...item,
               id: typeof item.id === 'string' && item.id ? item.id : `pub_${ts}_${idx}`,
               senderPin: typeof item.senderPin === 'string' && item.senderPin ? item.senderPin : 'UNKNOWN',
-              senderName: typeof item.senderName === 'string' && item.senderName ? item.senderName : 'Pengguna Lumo',
+              senderName: typeof item.senderName === 'string' && item.senderName ? item.senderName : 'Pengguna Lyinqi',
               text: typeof item.text === 'string' ? item.text : '',
               time: typeof item.time === 'string' && item.time ? item.time : formatClockTime(ts),
               timestamp: ts,
@@ -279,8 +285,8 @@ export default function App() {
       {
         id: 'welcome_lumo_pub',
         senderPin: 'LV-LUMO-0001',
-        senderName: 'Lumo Publik',
-        text: 'Selamat datang di Ruang Publik Lumo! Semua pengguna bisa menyapa, membalas chat, dan mengirim stiker emoji animasi di sini.',
+        senderName: 'Lyinqi Publik',
+        text: 'Selamat datang di Ruang Publik Lyinqi Chat! Semua pengguna bisa menyapa, membalas chat, dan mengirim stiker emoji animasi di sini.',
         time: formatClockTime(now),
         timestamp: now,
       },
@@ -2352,7 +2358,7 @@ export default function App() {
           const groupObj = stateRef.current.groups.find((g) => g.id === groupId);
           if (!groupObj?.isMuted) {
             playMessageSound(currentNotifSound);
-            showToast(data.groupName || 'Grup Lumo', `${data.senderName || data.sender}: ${data.text}`);
+            showToast(data.groupName || 'Grup Lyinqi Chat', `${data.senderName || data.sender}: ${data.text}`);
 
             if (document.hidden || !isGroupOpenVisible) {
               showWebNotification(
@@ -2519,7 +2525,7 @@ export default function App() {
         const msgObj: GlobalMessage = {
           id: data.id,
           senderPin: data.senderPin || 'UNKNOWN',
-          senderName: data.senderName || 'Pengguna Lumo',
+          senderName: data.senderName || 'Pengguna Lyinqi',
           senderAvatarUrl: data.senderAvatarUrl,
           text: data.text,
           time: data.time || formatClockTime(data.timestamp || Date.now()),
@@ -2665,7 +2671,7 @@ export default function App() {
         mqttClientRef.current = null;
       }
       setMqttStatus('error');
-      setMqttStatusText('Lumo sedang dalam pemeliharaan');
+      setMqttStatusText('Lyinqi Chat sedang dalam pemeliharaan');
       return;
     }
     if (!supabaseUserId || !vaultAccountId || !myPin || myPin === 'LV-NEW-USER') {
@@ -2678,7 +2684,7 @@ export default function App() {
       return;
     }
     setMqttStatus('connecting');
-    setMqttStatusText('Menghubungkan ke Jaringan Lumo...');
+    setMqttStatusText('Menghubungkan ke Jaringan Lyinqi Chat...');
     const brokerUrl = 'wss://broker.emqx.io:8084/mqtt';
     const savedDeviceId =
       localStorage.getItem('chatzz_device_id') ||
@@ -2720,8 +2726,8 @@ export default function App() {
 
     client.on('connect', () => {
       setMqttStatus('connected');
-      setMqttStatusText('Terhubung ke Jaringan Lumo');
-      pushLog('Jaringan Lumo Terhubung Aman (Online)');
+      setMqttStatusText('Terhubung ke Jaringan Lyinqi Chat');
+      pushLog('Jaringan Lyinqi Chat Terhubung Aman (Online)');
 
       // Subscribe to personal inbox and mailbox (avoid global presence/+ flood that slows down mobile)
       client.subscribe(`chatzz/user/${myPin}/inbox`, { qos: 1 });
@@ -3507,7 +3513,7 @@ export default function App() {
   // Open WhatsApp-style rename modal from group members, public chat, or active chat
   const handleOpenSaveOrRenameModal = (pin: string, suggestedName?: string) => {
     if (!pin || pin === myPin) {
-      showToast('Info ID', 'Itu adalah ID Lumo kamu sendiri.');
+      showToast('Info ID', 'Itu adalah ID Lyinqi Chat kamu sendiri.');
       return;
     }
     const existing = contacts.find((c) => c.pin === pin);
@@ -4222,7 +4228,7 @@ export default function App() {
   const handleOpenOrAddPin = useCallback(
     (pin: string, name?: string) => {
       if (!pin || pin === myPin) {
-        showToast('Info ID', 'Itu adalah ID Lumo kamu sendiri.');
+        showToast('Info ID', 'Itu adalah ID Lyinqi Chat kamu sendiri.');
         return;
       }
       const existing = contacts.find((c) => c.pin === pin);
@@ -4780,7 +4786,7 @@ export default function App() {
       {
         id: `gm_reset_${now}`,
         senderPin: 'LV-LUMO-0001',
-        senderName: 'Lumo Publik',
+        senderName: 'Lyinqi Publik',
         text: 'Riwayat tampilan Ruang Publik dibersihkan. Silakan mulai obrolan baru!',
         time: formatClockTime(now),
         timestamp: now,
@@ -5158,7 +5164,7 @@ export default function App() {
           senderName: myName,
           eventType: 'WEBRTC_OFFER',
           title: `Panggilan Suara Masuk · ${myName}`,
-          body: 'Ketuk untuk mengangkat telepon Lumo',
+          body: 'Ketuk untuk mengangkat telepon Lyinqi Chat',
           timestamp: Date.now(),
         });
       }
@@ -5591,7 +5597,7 @@ export default function App() {
                 <div className="jelly-glass rounded-[36px] p-8 max-w-sm flex flex-col items-center">
                   <LumoLogo size="xl" className="mb-4" />
                   <h3 className="font-bold text-xl tracking-tight mb-1.5">
-                    Lumo by Lynq
+                    Lyinqi Chat
                   </h3>
                   <p className="text-xs opacity-70 leading-relaxed mb-6">
                     Pilih obrolan di samping, ketik emoji di keyboard untuk memunculkan efek animasi jeli, atau gabung di Ruang Publik.
@@ -5844,14 +5850,14 @@ export default function App() {
         existingAccount={existingAccount}
         onAuthSuccess={async (session) => {
           await syncFromLocalVaultDB(session);
-          showToast('Akun Terbuka', `Selamat datang di Lumo, ${session.username}`);
+          showToast('Akun Terbuka', `Selamat datang di Lyinqi Chat, ${session.username}`);
         }}
         onAccountReset={() => {
           setExistingAccount(null);
           setVaultSession(null);
           setMyPin('LV-NEW-USER');
           setMyName('Pengguna Baru');
-          setMyStatus('Tersedia di Lumo');
+          setMyStatus('Tersedia di Lyinqi Chat');
           setMyAvatarUrl('');
           setContacts([]);
           setGroups([]);
@@ -5868,7 +5874,7 @@ export default function App() {
           setAutoLockOption(0);
           setRecoveryKeyDisplay(null);
           bumpChatSync();
-          showToast('Akun Direset', 'Silakan buat akun Lumo baru.');
+          showToast('Akun Direset', 'Silakan buat akun Lyinqi Chat baru.');
         }}
         onOpenTransferModal={() => setIsDeviceTransferOpen(true)}
         onOpenBackupModal={() => setIsEncryptedBackupOpen(true)}
@@ -6002,7 +6008,7 @@ export default function App() {
       <ConfirmModal
         isOpen={isLogoutConfirmOpen}
         title="Keluar dari Akun Google"
-        message="Anda akan keluar dari sesi Google di perangkat ini. Riwayat obrolan, grup, dan kontak Lumo Anda tetap tersimpan aman."
+        message="Anda akan keluar dari sesi Google di perangkat ini. Riwayat obrolan, grup, dan kontak Lyinqi Chat Anda tetap tersimpan aman."
         confirmText="Keluar Akun"
         cancelText="Batal"
         isDanger={true}

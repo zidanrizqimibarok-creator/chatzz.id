@@ -1,6 +1,6 @@
 {
   "appId": "id.lumo.app",
-  "appName": "Lumo",
+  "appName": "Lyinqi Chat",
   "webDir": "dist",
   "plugins": {
     "LocalNotifications": {

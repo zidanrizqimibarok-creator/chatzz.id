@@ -331,7 +331,7 @@ export const ChatScreen: React.FC<Props> = ({
         return `[${m.time}] ${who}: ${body}`;
       });
     const blob = new Blob(
-      [`Transkrip Obrolan Lumo dengan ${displayName} (${contact.pin})\n\n${lines.join('\n')}`],
+      [`Transkrip Obrolan Lyinqi Chat dengan ${displayName} (${contact.pin})\n\n${lines.join('\n')}`],
       { type: 'text/plain;charset=utf-8' }
     );
     const url = URL.createObjectURL(blob);

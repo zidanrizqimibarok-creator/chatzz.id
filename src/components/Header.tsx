@@ -30,7 +30,7 @@ interface Props {
 
 export const Header: React.FC<Props> = ({
   pin,
-  myName = 'Lumo',
+  myName = 'Lyinqi Chat',
   avatarId,
   avatarUrl,
   className = '',
@@ -123,11 +123,8 @@ export const Header: React.FC<Props> = ({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <h1 className="font-bold text-sm tracking-tight leading-none whitespace-nowrap">
-              Lumo
+              Lyinqi Chat
             </h1>
-            <span className="text-[11px] opacity-55 font-medium whitespace-nowrap hidden sm:inline">
-              by Lynq
-            </span>
           </div>
 
           <div className="flex items-center gap-1.5 mt-0.5 text-[11px] leading-none">
@@ -154,7 +151,7 @@ export const Header: React.FC<Props> = ({
             <button
               onClick={onCopyPin}
               className="hidden sm:inline-flex font-mono opacity-65 hover:text-sky-600 hover:opacity-100 transition items-center gap-1 cursor-pointer truncate max-w-[130px]"
-              title="Salin ID Kontak Lumo"
+              title="Salin ID Kontak Lyinqi Chat"
             >
               <span>{pin || '--------'}</span>
               <i className="fa-regular fa-copy text-[9px] opacity-75"></i>

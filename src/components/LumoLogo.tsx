@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 
-export const LUMO_LOGO_URL =
-  'https://cdn.phototourl.com/anon/2026-12-09-99cf47c2-9f24-4b94-bce1-d78fe5864b64.png';
+export const LUMO_LOGO_URL = '/logo.png';
 
 interface Props {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
@@ -23,8 +22,8 @@ export const LumoLogo: React.FC<Props> = ({ size = 'sm', className = '' }) => {
     return (
       <div
         className={`${SIZE_CLASSES[size]} flex items-center justify-center text-white font-extrabold shrink-0 border border-white/60 shadow-md ${className}`}
-        style={{ background: 'linear-gradient(145deg, #38bdf8, #0284c7)' }}
-        aria-label="Lumo by Lynq"
+        style={{ background: 'linear-gradient(145deg, #2563eb, #06b6d4)' }}
+        aria-label="Lyinqi Chat"
       >
         <svg viewBox="0 0 36 36" className="w-3/5 h-3/5" fill="none">
           <path
@@ -43,7 +42,7 @@ export const LumoLogo: React.FC<Props> = ({ size = 'sm', className = '' }) => {
   return (
     <img
       src={LUMO_LOGO_URL}
-      alt="Lumo by Lynq"
+      alt="Lyinqi Chat"
       referrerPolicy="no-referrer"
       onError={() => setImgError(true)}
       className={`${SIZE_CLASSES[size]} object-cover bg-white/70 border border-white/80 shadow-sm shrink-0 ${className}`}

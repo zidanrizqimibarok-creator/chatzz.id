@@ -16,7 +16,7 @@ export const AvatarPickerModal: React.FC<Props> = ({
   isOpen,
   currentAvatar,
   currentAvatarUrl = '',
-  userName = 'Lumo',
+  userName = 'Lyinqi Chat',
   onClose,
   onSelect,
   onSelectPhoto,

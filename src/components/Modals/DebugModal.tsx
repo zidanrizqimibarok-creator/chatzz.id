@@ -43,7 +43,7 @@ export const DebugModal: React.FC<Props> = ({ isOpen, logs, onClose }) => {
               logs.map((log, i) => (
                 <div key={i} className="leading-relaxed break-words">
                   {log
-                    .replace(/MQTT/gi, 'Lumo')
+                    .replace(/MQTT/gi, 'Lyinqi Chat')
                     .replace(/EMQX/gi, 'Relay')
                     .replace(/WSS 8084/gi, 'SSL')
                     .replace(/Firebase/gi, 'Vault')}

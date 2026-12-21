@@ -58,7 +58,7 @@ export const StatsModal: React.FC<Props> = ({
 
           <div className="jelly-glass rounded-[24px] p-4 text-[12px] space-y-2">
             <div className="flex justify-between items-center">
-              <span className="opacity-65">ID Lumo</span>
+              <span className="opacity-65">ID Lyinqi Chat</span>
               <span className="font-mono font-semibold">{myPin}</span>
             </div>
             <div className="flex justify-between items-center">

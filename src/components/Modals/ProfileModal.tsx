@@ -103,13 +103,13 @@ export const ProfileModal: React.FC<Props> = ({
       setNotifStatus(res.permission);
       setNotifNote(res.message);
       if (res.granted) {
-        showWebNotification('Lumo by Lynq', 'Notifikasi aktif! Pesan baru akan langsung muncul di perangkat ini.');
+        showWebNotification('Lyinqi Chat', 'Notifikasi aktif! Pesan baru akan langsung muncul di perangkat ini.');
       }
     });
   };
 
   const handleTestNotif = () => {
-    showWebNotification('Tes Notifikasi Lumo', 'Notifikasi pesan Lumo berfungsi normal dan siap digunakan!');
+    showWebNotification('Tes Notifikasi Lyinqi Chat', 'Notifikasi pesan Lyinqi Chat berfungsi normal dan siap digunakan!');
     setNotifNote('Notifikasi percobaan dikirim ke bilah notifikasi Anda.');
   };
 
@@ -167,7 +167,7 @@ export const ProfileModal: React.FC<Props> = ({
                 </div>
               )}
               <div className="text-[11px] opacity-65 truncate mt-0.5">
-                {status.trim() || 'Tersedia di Lumo'}
+                {status.trim() || 'Tersedia di Lyinqi Chat'}
               </div>
             </div>
 
@@ -251,7 +251,7 @@ export const ProfileModal: React.FC<Props> = ({
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <span className="text-xs font-semibold block">
-                    {nativeApk ? 'Notifikasi Aplikasi Lumo' : 'Notifikasi Perangkat'}
+                    {nativeApk ? 'Notifikasi Aplikasi Lyinqi Chat' : 'Notifikasi Perangkat'}
                   </span>
                   <span className="text-[11px] opacity-65 block mt-0.5">
                     {notifGranted
@@ -260,7 +260,7 @@ export const ProfileModal: React.FC<Props> = ({
                         : 'Aktif saat aplikasi di latar belakang'
                       : notifStatus === 'denied'
                       ? nativeApk
-                        ? 'Nonaktif di Setelan Android (Aplikasi → Lumo)'
+                        ? 'Nonaktif di Setelan Android (Aplikasi → Lyinqi Chat)'
                         : 'Diblokir oleh pengaturan browser'
                       : notifStatus === 'unsupported'
                       ? 'Menggunakan suara & banner dalam aplikasi'
@@ -303,7 +303,7 @@ export const ProfileModal: React.FC<Props> = ({
             <div className="jelly-glass rounded-[22px] p-3.5 space-y-2 text-[11px]">
               {lumoPin && (
                 <div className="flex items-center justify-between gap-2">
-                  <span className="opacity-65">ID Chat Lumo</span>
+                  <span className="opacity-65">ID Lyinqi Chat</span>
                   <span className="font-mono font-semibold text-sky-600 dark:text-sky-400">{lumoPin}</span>
                 </div>
               )}

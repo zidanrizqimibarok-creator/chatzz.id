@@ -10,7 +10,7 @@ interface Props {
 }
 
 const SOUND_LIST: { id: NotificationSound; title: string; desc: string; icon: string }[] = [
-  { id: 'lumo-chime', title: 'Lumo Chime', desc: 'Nada dua tingkat yang jernih dan modern', icon: 'fa-bell' },
+  { id: 'lumo-chime', title: 'Lyinqi Chime', desc: 'Nada dua tingkat yang jernih dan modern', icon: 'fa-bell' },
   { id: 'lumo-drop', title: 'Tetesan Kristal', desc: 'Pantulan tetesan air yang lembut', icon: 'fa-droplet' },
   { id: 'lumo-pulse', title: 'Denyut Lembut', desc: 'Nada hangat beresonansi halus', icon: 'fa-wave-square' },
   { id: 'lumo-crystal', title: 'Melodi Kaca', desc: 'Tiga nada harmonis penuh kilau', icon: 'fa-wand-magic-sparkles' },
@@ -42,7 +42,7 @@ export const NotificationSoundModal: React.FC<Props> = ({
 
         <div className="p-5 space-y-4 overflow-y-auto">
           <p className="text-[12px] opacity-70">
-            Pilih suara pemberitahuan untuk setiap pesan masuk di Lumo.
+            Pilih suara pemberitahuan untuk setiap pesan masuk di Lyinqi Chat.
           </p>
 
           <div className="jelly-glass rounded-[26px] overflow-hidden divide-y divide-slate-400/15">

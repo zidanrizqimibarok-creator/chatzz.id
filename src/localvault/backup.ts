@@ -145,7 +145,7 @@ export async function collectVaultSnapshotStreaming(): Promise<VaultBackupSnapsh
 
   const profile = {
     name: localStorage.getItem('chatzz_user_name') || account.username,
-    status: localStorage.getItem('chatzz_user_status') || 'Tersedia di Lumo',
+    status: localStorage.getItem('chatzz_user_status') || 'Tersedia di Lyinqi Chat',
     avatarId: localStorage.getItem('chatzz_avatar_id') || 'avatar_blue',
     avatarUrl: localStorage.getItem('chatzz_avatar_url') || '',
     theme: localStorage.getItem('chatzz_theme') || 'jelly-blue',
@@ -329,7 +329,7 @@ export function summarizeSnapshot(snapshot: VaultBackupSnapshot): {
 
   return {
     accountId: snapshot.accountId,
-    username: snapshot.account?.username || snapshot.profile?.name || 'Pengguna Lumo',
+    username: snapshot.account?.username || snapshot.profile?.name || 'Pengguna Lyinqi',
     contactCount: snapshot.contacts?.length || 0,
     groupCount: snapshot.groups?.length || 0,
     messageCount: directCount + groupMsgCount,
@@ -392,7 +392,7 @@ export async function createEncryptedTransferFile(password: string): Promise<Fil
     payload: encryptedPayload,
   };
 
-  const fileName = `LumoTransfer_${snapshot.accountId}.vault`;
+  const fileName = `LyinqiTransfer_${snapshot.accountId}.vault`;
   return new File([JSON.stringify(vaultFile)], fileName, { type: 'application/json' });
 }
 

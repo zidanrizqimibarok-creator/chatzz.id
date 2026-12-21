@@ -51,7 +51,7 @@ export const NicknameModal: React.FC<Props> = ({
         <div className="p-5 space-y-3">
           <div className="jelly-glass rounded-2xl p-3 text-xs space-y-1">
             <div className="flex items-center justify-between">
-              <span className="opacity-65">ID Lumo</span>
+              <span className="opacity-65">ID Lyinqi Chat</span>
               <span className="font-mono font-bold text-sky-500">{pin}</span>
             </div>
             {originalName && (
