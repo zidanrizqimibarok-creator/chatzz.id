@@ -3,8 +3,8 @@
   "short_name": "Lyinqi",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0f19",
-  "theme_color": "#0ea5e9",
+  "background_color": "#0F172A",
+  "theme_color": "#1D4ED8",
   "icons": [
     {
       "src": "/logo.png",

@@ -50,6 +50,7 @@ interface Props {
   onToggleMuteGroup?: (groupId: string) => void;
   onForwardMessage?: (text: string, targetPins: string[], targetGroupIds: string[]) => void;
   onOpenPin?: (pin: string) => void;
+  onOpenUrl?: (url: string) => void;
   onShowToast: (title: string, body: string) => void;
   onCopyPin: (pin: string) => void;
 }
@@ -110,6 +111,7 @@ export const GroupChatScreen: React.FC<Props> = ({
   onToggleMuteGroup,
   onForwardMessage,
   onOpenPin,
+  onOpenUrl,
   onShowToast,
   onCopyPin,
 }) => {
@@ -868,6 +870,7 @@ export const GroupChatScreen: React.FC<Props> = ({
                           text={msg.text}
                           isMe={isMe}
                           onSelectPin={onOpenPin}
+                          onOpenUrl={onOpenUrl}
                         />
                       )}
 

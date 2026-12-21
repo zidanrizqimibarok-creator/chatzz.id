@@ -84,38 +84,38 @@ jobs:
             sleep 10
           done
           mkdir -p ../release-apk
-          cp app/build/outputs/apk/release/app-release.apk ../release-apk/LyinqiChat-v1.7.0.apk || cp app/build/outputs/apk/release/app-release-unsigned.apk ../release-apk/LyinqiChat-v1.7.0.apk
+          cp app/build/outputs/apk/release/app-release.apk ../release-apk/LyinqiChat-v1.8.0.apk || cp app/build/outputs/apk/release/app-release-unsigned.apk ../release-apk/LyinqiChat-v1.8.0.apk
           cd ..
 
       - name: Verify & Sign APK with v1, v2, and v3 Signatures
         run: |
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           echo "Using Android build-tools: $BUILD_TOOLS_DIR"
-          "$BUILD_TOOLS_DIR/zipalign" -f -v 4 release-apk/LyinqiChat-v1.7.0.apk release-apk/LyinqiChat-v1.7.0-aligned.apk
-          mv release-apk/LyinqiChat-v1.7.0-aligned.apk release-apk/LyinqiChat-v1.7.0.apk
-          "$BUILD_TOOLS_DIR/apksigner" sign --ks android/app/lumo-signing.keystore --ks-pass pass:lumo2026android --ks-key-alias lumokey --key-pass pass:lumo2026android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true release-apk/LyinqiChat-v1.7.0.apk
-          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 release-apk/LyinqiChat-v1.7.0.apk | tail -n 8
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs release-apk/LyinqiChat-v1.7.0.apk
-          "$BUILD_TOOLS_DIR/aapt2" dump badging release-apk/LyinqiChat-v1.7.0.apk | head -n 30
-          unzip -l release-apk/LyinqiChat-v1.7.0.apk | grep -E "META-INF/.*\.(RSA|DSA|EC|SF|MF)" || true
-          cp release-apk/LyinqiChat-v1.7.0.apk release-apk/LyinqiChat-latest.apk
-          cp release-apk/LyinqiChat-v1.7.0.apk release-apk/Lumo-latest.apk
+          "$BUILD_TOOLS_DIR/zipalign" -f -v 4 release-apk/LyinqiChat-v1.8.0.apk release-apk/LyinqiChat-v1.8.0-aligned.apk
+          mv release-apk/LyinqiChat-v1.8.0-aligned.apk release-apk/LyinqiChat-v1.8.0.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign --ks android/app/lumo-signing.keystore --ks-pass pass:lumo2026android --ks-key-alias lumokey --key-pass pass:lumo2026android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true release-apk/LyinqiChat-v1.8.0.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 release-apk/LyinqiChat-v1.8.0.apk | tail -n 8
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs release-apk/LyinqiChat-v1.8.0.apk
+          "$BUILD_TOOLS_DIR/aapt2" dump badging release-apk/LyinqiChat-v1.8.0.apk | head -n 30
+          unzip -l release-apk/LyinqiChat-v1.8.0.apk | grep -E "META-INF/.*\.(RSA|DSA|EC|SF|MF)" || true
+          cp release-apk/LyinqiChat-v1.8.0.apk release-apk/LyinqiChat-latest.apk
+          cp release-apk/LyinqiChat-v1.8.0.apk release-apk/Lumo-latest.apk
 
       - name: Upload Lyinqi Chat APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LyinqiChat-APK-v1.7.0
-          path: release-apk/LyinqiChat-v1.7.0.apk
+          name: LyinqiChat-APK-v1.8.0
+          path: release-apk/LyinqiChat-v1.8.0.apk
           if-no-files-found: error
 
       - name: Publish Direct Download APK Release (Optional)
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.7.0
-          name: Lyinqi Chat v1.7.0
+          tag_name: v1.8.0
+          name: Lyinqi Chat v1.8.0
           files: |
-            release-apk/LyinqiChat-v1.7.0.apk
+            release-apk/LyinqiChat-v1.8.0.apk
             release-apk/LyinqiChat-latest.apk
             release-apk/Lumo-latest.apk
         env:

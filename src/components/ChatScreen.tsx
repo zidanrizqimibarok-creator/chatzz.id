@@ -52,6 +52,7 @@ interface Props {
   onTogglePinContact?: () => void;
   onForwardMessage?: (text: string, targetPins: string[], targetGroupIds: string[]) => void;
   onOpenPin?: (pin: string) => void;
+  onOpenUrl?: (url: string) => void;
   onCopyPin?: (pin: string) => void;
   onDeleteMessageForEveryone: (timestamp: number) => void;
   onDeleteMessageForMe: (timestamp: number) => void;
@@ -101,6 +102,7 @@ export const ChatScreen: React.FC<Props> = ({
   onTogglePinContact,
   onForwardMessage,
   onOpenPin,
+  onOpenUrl,
   onCopyPin,
   onDeleteMessageForEveryone,
   onDeleteMessageForMe,
@@ -973,6 +975,7 @@ export const ChatScreen: React.FC<Props> = ({
                           text={msg.text}
                           isMe={isMe}
                           onSelectPin={onOpenPin}
+                          onOpenUrl={onOpenUrl}
                         />
                       )}
 

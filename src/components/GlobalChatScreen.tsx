@@ -39,6 +39,7 @@ interface Props {
   onToggleGlobalReaction?: (messageId: string, emoji: string) => void;
   onDeleteGlobalForMe?: (messageId: string) => void;
   onClearGlobalMessages?: () => void;
+  onOpenUrl?: (url: string) => void;
 }
 
 const QUICK_PUBLIC_REPLIES = [
@@ -63,6 +64,7 @@ export const GlobalChatScreen: React.FC<Props> = ({
   typingPeers = [],
   onClose,
   onSelectDirectPin,
+  onOpenUrl,
   onSaveContact,
   onForwardMessage,
   onSendGlobalMessage,
@@ -616,6 +618,7 @@ export const GlobalChatScreen: React.FC<Props> = ({
                               text={safeText}
                               isMe={isMe}
                               onSelectPin={onSelectDirectPin}
+                              onOpenUrl={onOpenUrl}
                             />
                           )}
 

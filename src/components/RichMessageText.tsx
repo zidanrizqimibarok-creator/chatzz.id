@@ -4,11 +4,12 @@ interface Props {
   text: string;
   isMe?: boolean;
   onSelectPin?: (pin: string) => void;
+  onOpenUrl?: (url: string) => void;
 }
 
 const TOKEN_REGEX = /(https?:\/\/[^\s<>"']+|LV-[A-Z0-9]{4}-[A-Z0-9]{4})/gi;
 
-export const RichMessageText: React.FC<Props> = ({ text, isMe, onSelectPin }) => {
+export const RichMessageText: React.FC<Props> = ({ text, isMe, onSelectPin, onOpenUrl }) => {
   const parts = text.split(TOKEN_REGEX);
 
   return (
@@ -23,10 +24,17 @@ export const RichMessageText: React.FC<Props> = ({ text, isMe, onSelectPin }) =>
               href={part}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onOpenUrl) {
+                  e.preventDefault();
+                  onOpenUrl(part);
+                }
+              }}
               className={`underline font-medium break-all ${
                 isMe ? 'text-white' : 'text-sky-600'
               }`}
+              title={onOpenUrl ? 'Buka di browser LYinqbo' : 'Buka tautan'}
             >
               {part}
             </a>

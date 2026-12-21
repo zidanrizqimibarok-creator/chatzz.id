@@ -100,6 +100,7 @@ import { PasscodeModal } from './components/Modals/PasscodeModal';
 import { ConfirmModal } from './components/Modals/ConfirmModal';
 import { StoryViewModal } from './components/Modals/StoryViewModal';
 import { InAppUpdateModal } from './components/Modals/InAppUpdateModal';
+import { LyinqboBrowser } from './components/LyinqboBrowser';
 
 const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
@@ -298,6 +299,10 @@ export default function App() {
   const [activeGroup, setActiveGroup] = useState<GroupRoom | null>(null);
   const [activeGroupMessages, setActiveGroupMessages] = useState<Message[]>([]);
   const [isGlobalOpen, setIsGlobalOpen] = useState<boolean>(false);
+  const [isBrowserOpen, setIsBrowserOpen] = useState<boolean>(false);
+  const [browserInitialUrl, setBrowserInitialUrl] = useState<string | null>(null);
+  const [browserOpenNonce, setBrowserOpenNonce] = useState<number>(0);
+  const browserBackHandlerRef = useRef<(() => boolean) | null>(null);
   const [isPartnerTyping, setIsPartnerTyping] = useState<boolean>(false);
   const partnerTypingClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [groupTypingMap, setGroupTypingMap] = useState<
@@ -4277,6 +4282,7 @@ export default function App() {
     handleOpenOrAddPin,
     handleSelectGroup,
     isGlobalOpen,
+    isBrowserOpen,
     activeContactPin,
     activeGroup,
     hasModalOpen:
@@ -4329,6 +4335,7 @@ export default function App() {
     handleOpenOrAddPin,
     handleSelectGroup,
     isGlobalOpen,
+    isBrowserOpen,
     activeContactPin,
     activeGroup,
     hasModalOpen:
@@ -4409,6 +4416,14 @@ export default function App() {
     try {
       CapacitorApp.addListener('backButton', () => {
         const nav = navAndBackRef.current;
+        if (nav.isBrowserOpen) {
+          if (browserBackHandlerRef.current) {
+            browserBackHandlerRef.current();
+          } else {
+            setIsBrowserOpen(false);
+          }
+          return;
+        }
         if (nav.hasModalOpen) {
           nav.closeModals();
           return;
@@ -5420,6 +5435,10 @@ export default function App() {
           onOpenQr={() => setIsQrScannerOpen(true)}
           onOpenBroadcast={() => setIsBroadcastModalOpen(true)}
           onOpenGlobal={() => setIsGlobalOpen(true)}
+          onOpenBrowser={() => {
+            setBrowserInitialUrl(null);
+            setIsBrowserOpen(true);
+          }}
           onOpenStory={() => setIsStoryModalOpen(true)}
           onOpenTools={() => setIsToolsModalOpen(true)}
           onOpenProfile={() => setIsProfileModalOpen(true)}
@@ -5527,6 +5546,11 @@ export default function App() {
                 onTogglePinContact={() => handleTogglePinContact(activeContact.pin)}
                 onForwardMessage={handleForwardMessage}
                 onOpenPin={(pin) => handleOpenOrAddPin(pin)}
+                onOpenUrl={(url) => {
+                  setBrowserInitialUrl(url);
+                  setBrowserOpenNonce((n) => n + 1);
+                  setIsBrowserOpen(true);
+                }}
                 onCopyPin={(pin) => {
                   navigator.clipboard.writeText(pin).then(() => {
                     showToast('ID Disalin', `ID ${pin} disalin.`);
@@ -5582,6 +5606,11 @@ export default function App() {
                 onToggleMuteGroup={handleToggleMuteGroup}
                 onForwardMessage={handleForwardMessage}
                 onOpenPin={(pin) => handleOpenOrAddPin(pin)}
+                onOpenUrl={(url) => {
+                  setBrowserInitialUrl(url);
+                  setBrowserOpenNonce((n) => n + 1);
+                  setIsBrowserOpen(true);
+                }}
                 onShowToast={showToast}
                 onCopyPin={(pin) => {
                   navigator.clipboard.writeText(pin).then(() => {
@@ -5616,6 +5645,16 @@ export default function App() {
                     >
                       <i className="fa-solid fa-globe text-emerald-500 text-xs"></i>
                       <span>Ruang Publik ({totalOnlineCount} online)</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setBrowserInitialUrl(null);
+                        setIsBrowserOpen(true);
+                      }}
+                      className="min-h-[44px] px-5 py-2.5 jelly-glass rounded-full text-xs font-semibold transition jelly-press flex items-center gap-2 cursor-pointer"
+                    >
+                      <i className="fa-solid fa-compass text-blue-600 text-xs"></i>
+                      <span>LYinqbo</span>
                     </button>
                   </div>
                 </div>
@@ -5652,6 +5691,11 @@ export default function App() {
             onToggleGlobalReaction={handleToggleGlobalReaction}
             onDeleteGlobalForMe={handleDeleteGlobalForMe}
             onClearGlobalMessages={handleClearGlobalMessages}
+            onOpenUrl={(url) => {
+              setBrowserInitialUrl(url);
+              setBrowserOpenNonce((n) => n + 1);
+              setIsBrowserOpen(true);
+            }}
           />
         )}
       </div>
@@ -6024,6 +6068,41 @@ export default function App() {
 
       {/* In-App OTA Update Modal (disabled during maintenance/closure) */}
       {!isMaintenance && <InAppUpdateModal onShowToast={showToast} />}
+
+      {/* LYinqbo In-App Browser */}
+      <LyinqboBrowser
+        isOpen={isBrowserOpen}
+        initialUrl={browserInitialUrl}
+        openNonce={browserOpenNonce}
+        hasActiveChat={!!activeContact || !!activeGroup || isGlobalOpen}
+        activeChatLabel={
+          activeContact
+            ? activeContact.customNickname || activeContact.name
+            : activeGroup
+            ? activeGroup.name
+            : isGlobalOpen
+            ? 'Ruang Publik'
+            : undefined
+        }
+        onClose={() => setIsBrowserOpen(false)}
+        onShareUrlToChat={(url, title) => {
+          const msgText = title && title !== url ? `${title}\n${url}` : url;
+          if (activeContact && !activeGroup) {
+            handleSendMessage(msgText);
+            showToast('Tautan Terkirim', `Dikirim ke ${activeContact.customNickname || activeContact.name}.`);
+          } else if (activeGroup) {
+            handleSendGroupMessage(msgText);
+            showToast('Tautan Terkirim', `Dikirim ke grup ${activeGroup.name}.`);
+          } else if (isGlobalOpen) {
+            handleSendGlobalMessage(msgText);
+            showToast('Tautan Terkirim', 'Dikirim ke Ruang Publik.');
+          }
+        }}
+        onShowToast={showToast}
+        registerBackHandler={(fn) => {
+          browserBackHandlerRef.current = fn;
+        }}
+      />
 
       {/* Toast Notification */}
       <Toast toast={toast} />

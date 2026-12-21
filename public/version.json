@@ -1,8 +1,8 @@
 {
-  "version": "1.7.0",
-  "apkVersionCode": 170,
-  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/LyinqiChat-v1.7.0.apk",
+  "version": "1.8.0",
+  "apkVersionCode": 180,
+  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/LyinqiChat-v1.8.0.apk",
   "actionsUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/actions",
-  "notes": "Lyinqi Chat v1.7.0: Layanan resmi dibuka kembali dengan nama baru Lyinqi Chat dan logo baru.",
-  "timestamp": 1797861000000
+  "notes": "Lyinqi Chat v1.8.0: Browser bawaan LYinqbo dengan beranda cepat, multi-tab, Mode Baca otomatis untuk situs resmi yang diblokir iframe, Tab Resmi (Custom Tabs), serta desain logo baru yang lebih bersih.",
+  "timestamp": 1797862000000
 }

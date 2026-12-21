@@ -19,6 +19,7 @@ interface Props {
   onOpenQr: () => void;
   onOpenBroadcast: () => void;
   onOpenGlobal: () => void;
+  onOpenBrowser?: () => void;
   onOpenStory: () => void;
   onOpenTools: () => void;
   onOpenProfile: () => void;
@@ -44,6 +45,7 @@ export const Header: React.FC<Props> = ({
   onOpenQr,
   onOpenBroadcast,
   onOpenGlobal,
+  onOpenBrowser,
   onOpenStory,
   onOpenTools,
   onOpenProfile,
@@ -162,6 +164,18 @@ export const Header: React.FC<Props> = ({
 
       {/* Action Controls */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {onOpenBrowser && (
+          <button
+            onClick={onOpenBrowser}
+            className="min-h-[40px] min-w-[40px] sm:px-3.5 rounded-full bg-blue-600/12 hover:bg-blue-600/20 border border-blue-500/25 text-blue-700 dark:text-sky-400 transition flex items-center justify-center gap-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer jelly-press"
+            title="Buka Browser LYinqbo"
+            aria-label="Buka Browser LYinqbo"
+          >
+            <i className="fa-solid fa-compass text-xs"></i>
+            <span className="hidden sm:inline">LYinqbo</span>
+          </button>
+        )}
+
         <button
           onClick={onOpenGlobal}
           className="min-h-[40px] px-3.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-500 transition flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer jelly-press"
@@ -205,6 +219,19 @@ export const Header: React.FC<Props> = ({
                   {pin}
                 </span>
               </button>
+
+              {onOpenBrowser && (
+                <button
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onOpenBrowser();
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-xs font-medium jelly-row flex items-center gap-2.5 transition"
+                >
+                  <i className="fa-solid fa-compass text-blue-600 text-xs w-4"></i>
+                  <span>Browser LYinqbo</span>
+                </button>
+              )}
 
               <button
                 onClick={() => {
