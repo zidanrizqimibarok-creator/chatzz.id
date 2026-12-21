@@ -1,8 +1,8 @@
 {
-  "version": "1.8.0",
-  "apkVersionCode": 180,
-  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/LyinqiChat-v1.8.0.apk",
+  "version": "1.8.1",
+  "apkVersionCode": 181,
+  "apkDownloadUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/releases/latest/download/LyinqiChat-v1.8.1.apk",
   "actionsUrl": "https://github.com/zidanrizqimibarok-creator/chatzz.id/actions",
-  "notes": "Lyinqi Chat v1.8.0: Browser bawaan LYinqbo dengan beranda cepat, multi-tab, Mode Baca otomatis untuk situs resmi yang diblokir iframe, Tab Resmi (Custom Tabs), serta desain logo baru yang lebih bersih.",
-  "timestamp": 1797862000000
+  "notes": "Lyinqi Chat v1.8.1: Peningkatan besar browser LYinqbo dengan WebView Chromium bawaan penuh di APK (membuka YouTube, Google, Instagram, TikTok, dan semua situs langsung di dalam aplikasi tanpa keluar ke browser lain), pemutar YouTube terintegrasi untuk versi Web, serta pencarian web langsung yang jauh lebih lengkap.",
+  "timestamp": 1797926400000
 }

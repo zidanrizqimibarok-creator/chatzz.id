@@ -1,7 +1,16 @@
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 
-export type LyinqboViewMode = 'embed' | 'reader' | 'external';
+export type LyinqboViewMode = 'embed' | 'reader' | 'youtube' | 'external';
+
+export interface YouTubeVideoItem {
+  id: string;
+  title: string;
+  url: string;
+  channel: string;
+  thumbnail: string;
+  snippet?: string;
+}
 
 export interface LyinqboBookmark {
   id: string;
@@ -61,7 +70,12 @@ export interface UrlAnalysis {
   safeUrl: string;
   hostname: string;
   embedUrl: string;
+  isYouTubeSite: boolean;
   isYouTubeEmbed: boolean;
+  youtubeVideoId?: string;
+  youtubeSearchQuery?: string;
+  detectedSearchQuery?: string;
+  isSearchEngineHome?: boolean;
   isWikipedia: boolean;
   wikipediaLang?: string;
   wikipediaTitle?: string;
@@ -350,6 +364,17 @@ export function matchesDomainList(hostname: string, list: string[]): boolean {
   return list.some((d) => h === d || h.endsWith(`.${d}`));
 }
 
+export function isYouTubeHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^www\./, '');
+  return (
+    h === 'youtube.com' ||
+    h === 'm.youtube.com' ||
+    h === 'music.youtube.com' ||
+    h === 'youtu.be' ||
+    h === 'youtube-nocookie.com'
+  );
+}
+
 export function extractYouTubeVideoId(url: string): string | null {
   try {
     const u = new URL(url);
@@ -358,14 +383,46 @@ export function extractYouTubeVideoId(url: string): string | null {
       const id = u.pathname.replace(/^\//, '').split('/')[0];
       return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
     }
-    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+    if (
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtube-nocookie.com'
+    ) {
       const v = u.searchParams.get('v');
       if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
-      const m = u.pathname.match(/^\/(embed|shorts|live)\/([A-Za-z0-9_-]{11})/);
-      if (m) return m[2];
+      const m = u.pathname.match(/^\/(?:embed|shorts|live|watch|v)\/([A-Za-z0-9_-]{11})/i);
+      if (m) return m[1];
     }
   } catch {}
   return null;
+}
+
+export function extractYouTubeSearchQuery(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    if (!isYouTubeHostname(u.hostname)) return undefined;
+    const q = u.searchParams.get('search_query') || u.searchParams.get('q');
+    return q?.trim() || undefined;
+  } catch {}
+  return undefined;
+}
+
+export function extractSearchEngineQuery(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (
+      (h === 'google.com' || h === 'google.co.id' || h === 'bing.com') &&
+      u.pathname.startsWith('/search')
+    ) {
+      return u.searchParams.get('q')?.trim() || undefined;
+    }
+    if (h === 'duckduckgo.com' || h === 'html.duckduckgo.com') {
+      return u.searchParams.get('q')?.trim() || undefined;
+    }
+  } catch {}
+  return undefined;
 }
 
 export function parseWikipediaUrl(url: string): { lang: string; title: string } | null {
@@ -388,29 +445,38 @@ export function analyzeTargetUrl(rawUrl: string): UrlAnalysis {
   const safeUrl = isValidHttpUrl(rawUrl) ? rawUrl : '';
   const hostname = safeUrl ? extractHostname(safeUrl) : '';
 
-  // 1. YouTube videos automatically rewrite to privacy-enhanced embed player so playback works in-app!
-  const ytId = safeUrl ? extractYouTubeVideoId(safeUrl) : null;
-  if (ytId) {
+  // 1. Any YouTube URL (homepage, watch, shorts, live, search) opens directly in LYinqbo YouTube Hub!
+  if (hostname && isYouTubeHostname(hostname)) {
+    const ytId = extractYouTubeVideoId(safeUrl);
+    const ytQuery = extractYouTubeSearchQuery(safeUrl);
     return {
       safeUrl,
       hostname,
-      embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?rel=0&modestbranding=1`,
-      isYouTubeEmbed: true,
+      embedUrl: ytId
+        ? `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1`
+        : safeUrl,
+      isYouTubeSite: true,
+      isYouTubeEmbed: Boolean(ytId),
+      youtubeVideoId: ytId || undefined,
+      youtubeSearchQuery: ytQuery,
       isWikipedia: false,
       isLikelyFrameBlocked: false,
       isAppHeavyExternal: false,
-      recommendedMode: 'embed',
-      reason: 'Video YouTube diputar lewat pemutar embed resmi tanpa gangguan.',
+      recommendedMode: 'youtube',
+      reason: ytId
+        ? 'Memutar video YouTube langsung di dalam browser LYinqbo.'
+        : 'Jelajahi dan putar video YouTube langsung di dalam LYinqbo.',
     };
   }
 
-  // 2. Wikipedia articles use official CORS-open Wikimedia REST API for crisp Reader Mode!
+  // 2. Wikipedia articles use official CORS-open Wikimedia REST API for crisp Reader Mode
   const wiki = safeUrl ? parseWikipediaUrl(safeUrl) : null;
   if (wiki) {
     return {
       safeUrl,
       hostname,
       embedUrl: safeUrl,
+      isYouTubeSite: false,
       isYouTubeEmbed: false,
       isWikipedia: true,
       wikipediaLang: wiki.lang,
@@ -422,42 +488,49 @@ export function analyzeTargetUrl(rawUrl: string): UrlAnalysis {
     };
   }
 
-  // 3. Heavy login/media apps (Instagram, TikTok, Tokopedia, WhatsApp Web, etc.)
-  if (hostname && matchesDomainList(hostname, APP_HEAVY_EXTERNAL_DOMAINS)) {
-    return {
-      safeUrl,
-      hostname,
-      embedUrl: safeUrl,
-      isYouTubeEmbed: false,
-      isWikipedia: false,
-      isLikelyFrameBlocked: true,
-      isAppHeavyExternal: true,
-      recommendedMode: 'external',
-      reason: `${hostname} membatasi embedding dan membutuhkan sesi akun/browser resmi agar berfungsi penuh.`,
-    };
-  }
+  const detectedSearchQuery = safeUrl ? extractSearchEngineQuery(safeUrl) : undefined;
+  let isSearchEngineHome = false;
+  try {
+    const parsedU = safeUrl ? new URL(safeUrl) : null;
+    const h = hostname.toLowerCase();
+    const isEngine = h === 'duckduckgo.com' || h === 'google.com' || h === 'google.co.id' || h === 'bing.com';
+    if (isEngine && !detectedSearchQuery && (!parsedU?.pathname || parsedU.pathname === '/')) {
+      isSearchEngineHome = true;
+    }
+  } catch {}
 
-  // 4. Official news/docs/sites that send X-Frame-Options: DENY -> default to clean Reader Mode
-  if (hostname && matchesDomainList(hostname, FRAME_BLOCKED_DOMAINS)) {
+  const isAppHeavy = Boolean(hostname && matchesDomainList(hostname, APP_HEAVY_EXTERNAL_DOMAINS));
+  const isFrameBlocked = Boolean(
+    isAppHeavy || (hostname && matchesDomainList(hostname, FRAME_BLOCKED_DOMAINS))
+  );
+
+  // 3. On Web, frame-blocked sites default to Reader Mode (never a dead-end external blocker screen)
+  if (isFrameBlocked) {
     return {
       safeUrl,
       hostname,
       embedUrl: safeUrl,
+      isYouTubeSite: false,
       isYouTubeEmbed: false,
+      detectedSearchQuery,
+      isSearchEngineHome,
       isWikipedia: false,
       isLikelyFrameBlocked: true,
-      isAppHeavyExternal: false,
+      isAppHeavyExternal: isAppHeavy,
       recommendedMode: 'reader',
-      reason: `${hostname} membatasi tampilan iframe — otomatis dibuka dengan Mode Pembaca.`,
+      reason: `${hostname} dibuka lewat Mode Pembaca LYinqbo agar tetap di dalam aplikasi.`,
     };
   }
 
-  // 5. OpenStreetMap & standard embed-friendly sites -> Direct Embed
+  // 4. OpenStreetMap & standard embed-friendly sites -> Direct Embed
   return {
     safeUrl,
     hostname,
     embedUrl: safeUrl,
+    isYouTubeSite: false,
     isYouTubeEmbed: false,
+    detectedSearchQuery,
+    isSearchEngineHome,
     isWikipedia: false,
     isLikelyFrameBlocked: false,
     isAppHeavyExternal: false,
@@ -756,6 +829,72 @@ export async function fetchReaderArticle(
   };
 }
 
+function unwrapDuckDuckGoRedirect(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.endsWith('duckduckgo.com') && u.searchParams.has('uddg')) {
+      const inner = u.searchParams.get('uddg') || '';
+      if (isValidHttpUrl(inner)) {
+        // Normalize uppercase DuckDuckGo /WATCH/ path back to canonical watch?v=
+        return inner.replace(
+          /^(https?:\/\/(?:www\.|m\.)?youtube\.com)\/watch\/([A-Za-z0-9_-]{11})/i,
+          '$1/watch?v=$2'
+        );
+      }
+    }
+  } catch {}
+  return rawUrl;
+}
+
+export function parseDuckDuckGoMarkdownResults(markdown: string): LyinqboSearchResult[] {
+  const results: LyinqboSearchResult[] = [];
+  const seen = new Set<string>();
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    // Jina DDG format: ## [Title](https://duckduckgo.com/l/?uddg=...)
+    const headingMatch = line.match(/^##\s+\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/);
+    if (!headingMatch) continue;
+
+    const rawTitle = headingMatch[1].replace(/\*\*/g, '').trim();
+    const targetUrl = unwrapDuckDuckGoRedirect(headingMatch[2]);
+    if (!isValidHttpUrl(targetUrl)) continue;
+    const host = extractHostname(targetUrl);
+    if (host.includes('duckduckgo.com') || isPrivateOrLocalHost(host)) continue;
+    if (seen.has(targetUrl)) continue;
+
+    // Collect snippet text from subsequent lines until next heading
+    let snippet = '';
+    for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
+      const nextLine = lines[j].trim();
+      if (!nextLine) continue;
+      if (nextLine.startsWith('## ')) break;
+      const cleaned = cleanMarkdownLine(nextLine).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*/g, '').trim();
+      if (
+        cleaned &&
+        !cleaned.startsWith(host) &&
+        !/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(cleaned) &&
+        cleaned.length > 12
+      ) {
+        snippet = cleaned;
+        break;
+      }
+    }
+
+    seen.add(targetUrl);
+    results.push({
+      title: rawTitle || host,
+      snippet: snippet || targetUrl,
+      url: targetUrl,
+      source: host,
+    });
+    if (results.length >= 12) break;
+  }
+
+  return results;
+}
+
 export async function searchLyinqbo(
   query: string,
   signal?: AbortSignal
@@ -772,25 +911,27 @@ export async function searchLyinqbo(
     results.push(item);
   };
 
+  const ddgHtmlJinaUrl = `https://r.jina.ai/https://html.duckduckgo.com/html/?q=${encodeURIComponent(clean)}`;
   const wikiIdUrl = `https://id.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
     clean
-  )}&srlimit=6&utf8=1&format=json&origin=*`;
+  )}&srlimit=4&utf8=1&format=json&origin=*`;
   const wikiEnUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
     clean
-  )}&srlimit=4&utf8=1&format=json&origin=*`;
-  const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(
+  )}&srlimit=3&utf8=1&format=json&origin=*`;
+  const ddgInstantUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(
     clean
   )}&format=json&no_html=1&skip_disambig=1`;
 
-  const [ddgRes, wikiIdRes, wikiEnRes] = await Promise.allSettled([
-    fetch(ddgUrl, { signal }),
+  const [ddgWebRes, ddgInstantRes, wikiIdRes, wikiEnRes] = await Promise.allSettled([
+    fetch(ddgHtmlJinaUrl, { headers: { Accept: 'text/plain' }, signal }),
+    fetch(ddgInstantUrl, { signal }),
     fetch(wikiIdUrl, { signal }),
     fetch(wikiEnUrl, { signal }),
   ]);
 
-  if (ddgRes.status === 'fulfilled' && ddgRes.value.ok) {
+  if (ddgInstantRes.status === 'fulfilled' && ddgInstantRes.value.ok) {
     try {
-      const ddg = await ddgRes.value.json();
+      const ddg = await ddgInstantRes.value.json();
       if (ddg?.AbstractText && ddg?.AbstractURL) {
         pushUnique({
           title: ddg.Heading || clean,
@@ -799,22 +940,25 @@ export async function searchLyinqbo(
           source: ddg.AbstractSource || extractHostname(String(ddg.AbstractURL)),
         });
       }
-      const related = Array.isArray(ddg?.RelatedTopics) ? ddg.RelatedTopics : [];
-      for (const topic of related) {
-        if (topic?.FirstURL && topic?.Text) {
-          pushUnique({
-            title: String(topic.Text).split(' - ')[0].slice(0, 72),
-            snippet: String(topic.Text),
-            url: String(topic.FirstURL),
-            source: extractHostname(String(topic.FirstURL)),
-          });
-        }
-        if (results.length >= 6) break;
+    } catch {}
+  }
+
+  if (ddgWebRes.status === 'fulfilled' && ddgWebRes.value.ok) {
+    try {
+      const md = await ddgWebRes.value.text();
+      const webHits = parseDuckDuckGoMarkdownResults(md);
+      for (const hit of webHits) {
+        pushUnique(hit);
       }
     } catch {}
   }
 
-  const stripHtmlTags = (str: string) => str.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#039;/g, "'");
+  const stripHtmlTags = (str: string) =>
+    str
+      .replace(/<[^>]+>/g, '')
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, '&')
+      .replace(/&#039;/g, "'");
 
   if (wikiIdRes.status === 'fulfilled' && wikiIdRes.value.ok) {
     try {
@@ -832,7 +976,7 @@ export async function searchLyinqbo(
     } catch {}
   }
 
-  if (wikiEnRes.status === 'fulfilled' && wikiEnRes.value.ok && results.length < 10) {
+  if (wikiEnRes.status === 'fulfilled' && wikiEnRes.value.ok && results.length < 14) {
     try {
       const data = await wikiEnRes.value.json();
       const hits = Array.isArray(data?.query?.search) ? data.query.search : [];
@@ -848,7 +992,70 @@ export async function searchLyinqbo(
     } catch {}
   }
 
-  return results.slice(0, 12);
+  return results.slice(0, 15);
+}
+
+export async function searchYouTubeVideos(
+  query: string,
+  signal?: AbortSignal
+): Promise<YouTubeVideoItem[]> {
+  const clean = query.trim() || 'musik indonesia populer';
+  const ddgUrl = `https://r.jina.ai/https://html.duckduckgo.com/html/?q=${encodeURIComponent(
+    `${clean} site:youtube.com`
+  )}`;
+
+  const res = await fetch(ddgUrl, {
+    headers: { Accept: 'text/plain' },
+    signal,
+  });
+  if (!res.ok) {
+    throw new Error('Gagal mencari video YouTube.');
+  }
+  const md = await res.text();
+  const parsed = parseDuckDuckGoMarkdownResults(md);
+
+  const videos: YouTubeVideoItem[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of parsed) {
+    const vid = extractYouTubeVideoId(item.url);
+    if (!vid || seenIds.has(vid)) continue;
+    seenIds.add(vid);
+    const cleanTitle = item.title
+      .replace(/\s*-\s*YouTube\s*$/i, '')
+      .trim();
+    videos.push({
+      id: vid,
+      title: cleanTitle && cleanTitle.toLowerCase() !== 'youtube' ? cleanTitle : `Video YouTube (${vid})`,
+      url: `https://www.youtube.com/watch?v=${vid}`,
+      channel: 'YouTube',
+      thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+      snippet: item.snippet && !item.snippet.includes("You're offline") ? item.snippet : undefined,
+    });
+    if (videos.length >= 10) break;
+  }
+
+  // Enrich generic or partial titles via CORS-open noembed.com in parallel (fast)
+  await Promise.allSettled(
+    videos.slice(0, 8).map(async (v) => {
+      try {
+        const metaRes = await fetch(
+          `https://noembed.com/embed?url=${encodeURIComponent(v.url)}`,
+          { signal }
+        );
+        if (!metaRes.ok) return;
+        const meta = await metaRes.json();
+        if (meta?.title && !String(meta.title).startsWith('http')) {
+          v.title = String(meta.title);
+        }
+        if (meta?.author_name) {
+          v.channel = String(meta.author_name);
+        }
+      } catch {}
+    })
+  );
+
+  return videos;
 }
 
 export function loadBookmarks(): LyinqboBookmark[] {

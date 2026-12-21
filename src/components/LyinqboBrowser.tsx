@@ -9,6 +9,7 @@ import {
   LyinqboViewMode,
   ReaderArticle,
   InlineSpan,
+  YouTubeVideoItem,
   analyzeTargetUrl,
   extractHostname,
   fetchReaderArticle,
@@ -26,7 +27,9 @@ import {
   saveBookmarks,
   saveHistory,
   searchLyinqbo,
+  searchYouTubeVideos,
 } from '../utils/lyinqboUtils';
+import { LyinqboWebView, isNativeLyinqboSupported } from '../lib/lyinqboNative';
 
 export interface LyinqboTab {
   id: string;
@@ -146,8 +149,30 @@ export const LyinqboBrowser: React.FC<Props> = ({
   const [iframeStalled, setIframeStalled] = useState(false);
   const [iframeReloadTick, setIframeReloadTick] = useState(0);
 
+  // YouTube Hub state (Web in-app player & video search)
+  const [ytQueryInput, setYtQueryInput] = useState('');
+  const [ytActiveQuery, setYtActiveQuery] = useState('video populer indonesia');
+  const [ytVideos, setYtVideos] = useState<YouTubeVideoItem[]>([]);
+  const [ytLoading, setYtLoading] = useState(false);
+  const [ytError, setYtError] = useState<string | null>(null);
+  const [ytActiveVideo, setYtActiveVideo] = useState<{
+    id: string;
+    title: string;
+    channel: string;
+    url: string;
+  } | null>(null);
+  const [ytReloadTick, setYtReloadTick] = useState(0);
+
   const omnibarRef = useRef<HTMLInputElement>(null);
   const lastHandledOpenNonceRef = useRef<number>(0);
+  const shareToChatRef = useRef(onShareUrlToChat);
+  const hasActiveChatRef = useRef(hasActiveChat);
+  const onCloseRef = useRef(onClose);
+  const onShowToastRef = useRef(onShowToast);
+  shareToChatRef.current = onShareUrlToChat;
+  hasActiveChatRef.current = hasActiveChat;
+  onCloseRef.current = onClose;
+  onShowToastRef.current = onShowToast;
 
   // Guarantee activeTabId always points to an existing tab
   const activeTab = useMemo(() => {
@@ -186,6 +211,44 @@ export const LyinqboBrowser: React.FC<Props> = ({
     setHistoryItems((prev) => pushHistoryItem(prev, { url, title, mode }));
   }, []);
 
+  // Native Android Chromium WebView event bridge (never leaves Lyinqi Chat!)
+  useEffect(() => {
+    if (!isNativeLyinqboSupported()) return;
+    let navHandle: { remove: () => Promise<void> } | null = null;
+    let shareHandle: { remove: () => Promise<void> } | null = null;
+
+    LyinqboWebView.addListener('navigated', (ev) => {
+      if (ev?.url && isValidHttpUrl(ev.url)) {
+        recordHistory(ev.url, ev.title || extractHostname(ev.url), 'embed');
+      }
+    })
+      .then((h) => {
+        navHandle = h;
+      })
+      .catch(() => {});
+
+    LyinqboWebView.addListener('shareUrl', (ev) => {
+      if (!ev?.url || !isValidHttpUrl(ev.url)) return;
+      if (hasActiveChatRef.current && shareToChatRef.current) {
+        shareToChatRef.current(ev.url, ev.title);
+        onCloseRef.current();
+      } else {
+        navigator.clipboard?.writeText(ev.url).then(() => {
+          onShowToastRef.current?.('Tautan Disalin', extractHostname(ev.url));
+        });
+      }
+    })
+      .then((h) => {
+        shareHandle = h;
+      })
+      .catch(() => {});
+
+    return () => {
+      navHandle?.remove().catch(() => {});
+      shareHandle?.remove().catch(() => {});
+    };
+  }, [recordHistory]);
+
   const navigateTabTo = useCallback(
     (tabId: string, rawInput: string, overrideMode?: LyinqboViewMode) => {
       setBlockedNotice(null);
@@ -193,9 +256,10 @@ export const LyinqboBrowser: React.FC<Props> = ({
       if (resolved.kind === 'empty') {
         updateTab(tabId, (t) => {
           const baseHist = t.history.slice(0, t.historyIndex + 1);
-          const nextHist = baseHist[baseHist.length - 1] === LYINQBO_HOME_URL
-            ? baseHist
-            : [...baseHist, LYINQBO_HOME_URL];
+          const nextHist =
+            baseHist[baseHist.length - 1] === LYINQBO_HOME_URL
+              ? baseHist
+              : [...baseHist, LYINQBO_HOME_URL];
           return {
             ...t,
             url: LYINQBO_HOME_URL,
@@ -219,9 +283,10 @@ export const LyinqboBrowser: React.FC<Props> = ({
         const searchTitle = `Cari: ${resolved.query}`;
         updateTab(tabId, (t) => {
           const baseHist = t.history.slice(0, t.historyIndex + 1);
-          const nextHist = baseHist[baseHist.length - 1] === resolved.url
-            ? baseHist
-            : [...baseHist, resolved.url];
+          const nextHist =
+            baseHist[baseHist.length - 1] === resolved.url
+              ? baseHist
+              : [...baseHist, resolved.url];
           return {
             ...t,
             url: resolved.url,
@@ -240,24 +305,78 @@ export const LyinqboBrowser: React.FC<Props> = ({
 
       // Valid http/https URL
       const analysis = analyzeTargetUrl(resolved.url);
-      const chosenMode = overrideMode || analysis.recommendedMode;
       const hostTitle = extractHostname(resolved.url);
+
+      // Android APK: open ANY website directly inside LYinqbo's native Chromium WebView!
+      if (!overrideMode && isNativeLyinqboSupported()) {
+        recordHistory(resolved.url, hostTitle, 'embed');
+        setIsOmnibarFocused(false);
+        setShowTabSwitcher(false);
+        omnibarRef.current?.blur();
+        LyinqboWebView.open({ url: resolved.url, title: hostTitle }).catch(() => {
+          // Graceful fallback to web view modes if native plugin is unavailable
+          updateTab(tabId, (t) => {
+            const baseHist = t.history.slice(0, t.historyIndex + 1);
+            const nextHist =
+              baseHist[baseHist.length - 1] === resolved.url
+                ? baseHist
+                : [...baseHist, resolved.url];
+            return {
+              ...t,
+              url: resolved.url,
+              title: hostTitle,
+              mode: analysis.recommendedMode,
+              history: nextHist,
+              historyIndex: nextHist.length - 1,
+            };
+          });
+        });
+        return;
+      }
+
+      // Web: turn Google/DuckDuckGo/Bing search URLs or homepages cleanly into LYinqbo's interactive Web Search
+      if (!overrideMode && (analysis.detectedSearchQuery || analysis.isSearchEngineHome)) {
+        const q = analysis.detectedSearchQuery || 'berita populer indonesia';
+        const searchUrl = makeSearchUrl(q);
+        const searchTitle = `Cari: ${q}`;
+        updateTab(tabId, (t) => {
+          const baseHist = t.history.slice(0, t.historyIndex + 1);
+          const nextHist =
+            baseHist[baseHist.length - 1] === searchUrl ? baseHist : [...baseHist, searchUrl];
+          return {
+            ...t,
+            url: searchUrl,
+            title: searchTitle,
+            mode: 'embed',
+            history: nextHist,
+            historyIndex: nextHist.length - 1,
+          };
+        });
+        recordHistory(searchUrl, searchTitle);
+        setIsOmnibarFocused(false);
+        setShowTabSwitcher(false);
+        omnibarRef.current?.blur();
+        return;
+      }
+
+      const chosenMode = overrideMode || analysis.recommendedMode;
 
       updateTab(tabId, (t) => {
         const baseHist = t.history.slice(0, t.historyIndex + 1);
-        const nextHist = baseHist[baseHist.length - 1] === resolved.url
-          ? baseHist
-          : [...baseHist, resolved.url];
+        const nextHist =
+          baseHist[baseHist.length - 1] === resolved.url
+            ? baseHist
+            : [...baseHist, resolved.url];
         return {
           ...t,
           url: resolved.url,
-          title: hostTitle,
+          title: analysis.isYouTubeSite ? 'YouTube' : hostTitle,
           mode: chosenMode,
           history: nextHist,
           historyIndex: nextHist.length - 1,
         };
       });
-      recordHistory(resolved.url, hostTitle, chosenMode);
+      recordHistory(resolved.url, analysis.isYouTubeSite ? 'YouTube' : hostTitle, chosenMode);
       setIsOmnibarFocused(false);
       setShowTabSwitcher(false);
       omnibarRef.current?.blur();
@@ -315,6 +434,70 @@ export const LyinqboBrowser: React.FC<Props> = ({
     };
   }, [isOpen, isSearch, searchQuery]);
 
+  // Execute YouTube Hub video loader when active tab is in 'youtube' mode
+  useEffect(() => {
+    if (!isOpen || !isHttp || activeTab.mode !== 'youtube') {
+      setYtLoading(false);
+      setYtError(null);
+      return;
+    }
+
+    if (urlAnalysis?.youtubeVideoId) {
+      setYtActiveVideo({
+        id: urlAnalysis.youtubeVideoId,
+        title: activeTab.title && activeTab.title !== 'YouTube' ? activeTab.title : 'Video YouTube',
+        channel: 'YouTube',
+        url: `https://www.youtube.com/watch?v=${urlAnalysis.youtubeVideoId}`,
+      });
+    } else if (!activeTab.url.includes('watch')) {
+      setYtActiveVideo(null);
+    }
+
+    const q = urlAnalysis?.youtubeSearchQuery || ytActiveQuery || 'video populer indonesia';
+    if (urlAnalysis?.youtubeSearchQuery) {
+      setYtQueryInput(urlAnalysis.youtubeSearchQuery);
+    }
+
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 11000);
+    setYtLoading(true);
+    setYtError(null);
+
+    searchYouTubeVideos(q, ctrl.signal)
+      .then((list) => {
+        if (!ctrl.signal.aborted) {
+          setYtVideos(list);
+          setYtLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!ctrl.signal.aborted) {
+          setYtError(
+            err?.name === 'AbortError'
+              ? 'Waktu pencarian video habis. Coba kata kunci lain.'
+              : 'Tidak dapat memuat daftar video saat ini.'
+          );
+          setYtLoading(false);
+        }
+      })
+      .finally(() => clearTimeout(timeout));
+
+    return () => {
+      clearTimeout(timeout);
+      ctrl.abort();
+    };
+  }, [
+    isOpen,
+    isHttp,
+    activeTab.url,
+    activeTab.mode,
+    activeTab.title,
+    urlAnalysis?.youtubeVideoId,
+    urlAnalysis?.youtubeSearchQuery,
+    ytActiveQuery,
+    ytReloadTick,
+  ]);
+
   // Execute Reader Mode fetch when active tab is in 'reader' mode
   useEffect(() => {
     if (!isOpen || !isHttp || activeTab.mode !== 'reader') {
@@ -344,8 +527,8 @@ export const LyinqboBrowser: React.FC<Props> = ({
         if (!ctrl.signal.aborted) {
           setReaderError(
             err?.name === 'AbortError'
-              ? 'Waktu muat Mode Pembaca habis. Situs ini mungkin membatasi akses otomatis — buka lewat Tab Sistem.'
-              : err?.message || 'Halaman tidak dapat dibaca otomatis. Coba buka di Tab Sistem.'
+              ? 'Waktu muat halaman habis. Coba muat ulang atau beralih ke mode Embed.'
+              : err?.message || 'Halaman ini menggunakan proteksi JavaScript penuh. Coba Mode Embed atau Tab Luar.'
           );
           setReaderLoading(false);
         }
@@ -449,6 +632,8 @@ export const LyinqboBrowser: React.FC<Props> = ({
   const handleReload = () => {
     if (activeTab.mode === 'reader') {
       setReaderReloadTick((n) => n + 1);
+    } else if (activeTab.mode === 'youtube') {
+      setYtReloadTick((n) => n + 1);
     } else if (activeTab.mode === 'embed') {
       setIframeReloadTick((n) => n + 1);
     } else if (isSearch) {
@@ -458,6 +643,10 @@ export const LyinqboBrowser: React.FC<Props> = ({
 
   const handleSwitchMode = (mode: LyinqboViewMode) => {
     if (!isHttp) return;
+    if (mode === 'external') {
+      void handleOpenExternal(activeTab.url);
+      return;
+    }
     updateTab(activeTab.id, (t) => ({ ...t, mode }));
   };
 
@@ -594,7 +783,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
     setHomeInput('');
   };
 
-  const isAnyLoading = iframeLoading || readerLoading || searchLoading;
+  const isAnyLoading = iframeLoading || readerLoading || searchLoading || ytLoading;
 
   return (
     <div
@@ -775,10 +964,23 @@ export const LyinqboBrowser: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Smart Mode Switcher Bar when viewing an HTTP(S) page */}
+      {/* Smart Mode Switcher Bar when viewing an HTTP(S) page on Web */}
       {isHttp && !showTabSwitcher && (
         <div className="shrink-0 px-3 py-1.5 border-b border-slate-400/15 bg-white/50 dark:bg-slate-900/50 backdrop-blur-md flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
           <div className="flex items-center gap-1 p-0.5 bg-slate-500/10 rounded-lg shrink-0">
+            {urlAnalysis?.isYouTubeSite && (
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('youtube')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap cursor-pointer ${
+                  activeTab.mode === 'youtube'
+                    ? 'bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 shadow-sm'
+                    : 'opacity-70 hover:opacity-100'
+                }`}
+              >
+                YouTube
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleSwitchMode('embed')}
@@ -788,7 +990,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
                   : 'opacity-70 hover:opacity-100'
               }`}
             >
-              Embed
+              Web Penuh
             </button>
             <button
               type="button"
@@ -801,28 +1003,21 @@ export const LyinqboBrowser: React.FC<Props> = ({
             >
               Mode Baca
             </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('external')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap cursor-pointer ${
-                activeTab.mode === 'external'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
-                  : 'opacity-70 hover:opacity-100'
-              }`}
-            >
-              Tab Resmi
-            </button>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] opacity-65 shrink-0">
-            {urlAnalysis?.isYouTubeEmbed && (
-              <span className="text-emerald-600 dark:text-emerald-400 font-medium whitespace-nowrap">
-                Player YouTube Aktif
-              </span>
-            )}
+          <div className="flex items-center gap-2.5 text-[11px] opacity-70 shrink-0">
             <span className="hidden sm:inline truncate max-w-[200px] font-mono">
               {extractHostname(activeTab.url)}
             </span>
+            <button
+              type="button"
+              onClick={() => handleOpenExternal(activeTab.url)}
+              className="hover:opacity-100 text-blue-600 dark:text-sky-400 font-semibold whitespace-nowrap cursor-pointer flex items-center gap-1"
+              title="Buka di browser luar perangkat"
+            >
+              <span>Tab Luar</span>
+              <i className="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+            </button>
           </div>
         </div>
       )}
@@ -1067,24 +1262,24 @@ export const LyinqboBrowser: React.FC<Props> = ({
                 </div>
               </section>
 
-              {/* Anti-Block Strategy Summary (Clean, quiet editorial row — no badge clutter) */}
+              {/* Browser Capabilities Summary (Self-contained browsing) */}
               <section className="jelly-glass rounded-2xl p-5 grid grid-cols-1 md:grid-cols-3 gap-5 divide-y md:divide-y-0 md:divide-x divide-slate-400/15">
                 <div className="space-y-1">
-                  <p className="text-xs font-bold">01. Embed Pintar</p>
+                  <p className="text-xs font-bold">01. Browser Penuh Dalam Aplikasi</p>
                   <p className="text-xs opacity-65 leading-relaxed">
-                    Video YouTube, peta, dan situs ramah iframe langsung dibuka utuh di dalam obrolan.
+                    Buka YouTube, Google, media sosial, berita, dan belanja langsung di dalam LYinqbo tanpa keluar dari Lyinqi Chat.
                   </p>
                 </div>
                 <div className="pt-4 md:pt-0 md:pl-5 space-y-1">
-                  <p className="text-xs font-bold">02. Mode Pembaca Otomatis</p>
+                  <p className="text-xs font-bold">02. Pemutar YouTube &amp; Pencarian</p>
                   <p className="text-xs opacity-65 leading-relaxed">
-                    Situs berita atau dokumentasi resmi yang menolak iframe otomatis diringkas rapi tanpa keluar aplikasi.
+                    Cari video dan situs web secara langsung dengan pemutar video terintegrasi serta Mode Baca yang bersih.
                   </p>
                 </div>
                 <div className="pt-4 md:pt-0 md:pl-5 space-y-1">
-                  <p className="text-xs font-bold">03. Tab Resmi (Custom Tabs)</p>
+                  <p className="text-xs font-bold">03. Bagikan Cepat ke Obrolan</p>
                   <p className="text-xs opacity-65 leading-relaxed">
-                    Situs butuh login seperti Instagram atau marketplace langsung dibuka di tab sistem aman tanpa kehilangan chat.
+                    Kirim tautan artikel atau video yang sedang dibuka langsung ke obrolan pribadi maupun grup dengan satu ketukan.
                   </p>
                 </div>
               </section>
@@ -1160,56 +1355,32 @@ export const LyinqboBrowser: React.FC<Props> = ({
         {!showTabSwitcher && isSearch && searchQuery && (
           <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
             <div className="max-w-3xl mx-auto space-y-6">
-              <div>
-                <h2 className="text-lg font-bold tracking-tight">Hasil untuk “{searchQuery}”</h2>
-                <p className="text-xs opacity-60 mt-1">
-                  Menampilkan artikel terbuka langsung di LYinqbo &amp; tautan mesin pencari resmi.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold tracking-tight">Hasil untuk “{searchQuery}”</h2>
+                  <p className="text-xs opacity-60 mt-1">
+                    Pilih hasil web di bawah untuk dibuka langsung di LYinqbo, atau cari video di YouTube.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateTabTo(
+                      activeTab.id,
+                      `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery)}`
+                    )
+                  }
+                  className="min-h-[38px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
+                >
+                  <i className="fa-brands fa-youtube text-sm"></i>
+                  <span>Cari di YouTube</span>
+                </button>
               </div>
 
-              {/* Direct External Search Engines (always work reliably!) */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {[
-                  {
-                    name: 'Google',
-                    url: `https://www.google.com/search?q=${encodeURIComponent(searchQuery)}`,
-                    bg: '#1D4ED8',
-                  },
-                  {
-                    name: 'DuckDuckGo',
-                    url: `https://duckduckgo.com/?q=${encodeURIComponent(searchQuery)}`,
-                    bg: '#DE5833',
-                  },
-                  {
-                    name: 'Bing',
-                    url: `https://www.bing.com/search?q=${encodeURIComponent(searchQuery)}`,
-                    bg: '#0284C7',
-                  },
-                  {
-                    name: 'YouTube',
-                    url: `https://www.youtube.com/results?search_query=${encodeURIComponent(searchQuery)}`,
-                    bg: '#DC2626',
-                  },
-                ].map((eng) => (
-                  <button
-                    key={eng.name}
-                    type="button"
-                    onClick={() => handleOpenExternal(eng.url)}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 hover:border-blue-500/50 flex items-center justify-between gap-2 text-xs font-semibold transition cursor-pointer"
-                  >
-                    <span className="truncate">{eng.name}</span>
-                    <i
-                      className="fa-solid fa-arrow-up-right-from-square text-[10px] opacity-60 shrink-0"
-                      style={{ color: eng.bg }}
-                    ></i>
-                  </button>
-                ))}
-              </div>
-
-              {/* Inline Search Results */}
+              {/* In-App Web Search Results */}
               {searchLoading && (
                 <div className="space-y-4 py-4">
-                  {[1, 2, 3].map((i) => (
+                  {[1, 2, 3, 4].map((i) => (
                     <div key={i} className="space-y-2 animate-pulse">
                       <div className="h-4 w-1/3 bg-slate-400/20 rounded" />
                       <div className="h-3 w-full bg-slate-400/15 rounded" />
@@ -1225,7 +1396,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
 
               {!searchLoading && !searchError && searchResults.length === 0 && (
                 <div className="jelly-glass rounded-2xl p-5 text-xs opacity-75">
-                  Tidak ada artikel ringkasan langsung untuk kata kunci ini. Silakan buka hasil lengkap di Google, DuckDuckGo, Bing, atau YouTube di atas.
+                  Tidak ada hasil langsung untuk kata kunci ini. Coba kata kunci lain atau tekan “Cari di YouTube” di atas.
                 </div>
               )}
 
@@ -1239,7 +1410,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
                       </p>
                       <button
                         type="button"
-                        onClick={() => navigateTabTo(activeTab.id, res.url, 'reader')}
+                        onClick={() => navigateTabTo(activeTab.id, res.url)}
                         className="text-left text-base font-bold text-blue-700 dark:text-sky-400 hover:underline leading-snug cursor-pointer"
                       >
                         {res.title}
@@ -1251,11 +1422,240 @@ export const LyinqboBrowser: React.FC<Props> = ({
                   ))}
                 </div>
               )}
+
+              {isNativeLyinqboSupported() && (
+                <div className="pt-2 border-t border-slate-400/15 flex flex-wrap items-center gap-3 text-xs opacity-75">
+                  <span>Buka penuh di browser WebView:</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTabTo(
+                        activeTab.id,
+                        `https://www.google.com/search?q=${encodeURIComponent(searchQuery)}`
+                      )
+                    }
+                    className="font-semibold text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
+                  >
+                    Google
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTabTo(
+                        activeTab.id,
+                        `https://duckduckgo.com/?q=${encodeURIComponent(searchQuery)}`
+                      )
+                    }
+                    className="font-semibold text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
+                  >
+                    DuckDuckGo
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
 
-        {/* READER MODE VIEW (clean bypass for X-Frame-Options blocked official websites!) */}
+        {/* IN-APP YOUTUBE PLAYER & VIDEO BROWSER (Web Mode) */}
+        {!showTabSwitcher && isHttp && activeTab.mode === 'youtube' && (
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 bg-white/90 dark:bg-slate-950/95">
+            <div className="max-w-5xl mx-auto space-y-5 pb-10">
+              {/* YouTube Search & Topic Navigation */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const q = ytQueryInput.trim();
+                    if (!q) return;
+                    setYtActiveQuery(q);
+                    updateTab(activeTab.id, (t) => ({
+                      ...t,
+                      url: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+                      title: `YouTube: ${q}`,
+                    }));
+                  }}
+                  className="flex-1 flex items-center gap-2"
+                >
+                  <div className="flex-1 h-11 rounded-xl bg-slate-500/10 border border-slate-400/20 focus-within:border-red-500 flex items-center px-3 gap-2">
+                    <i className="fa-brands fa-youtube text-red-600 text-base shrink-0"></i>
+                    <input
+                      type="text"
+                      value={ytQueryInput}
+                      onChange={(e) => setYtQueryInput(e.target.value)}
+                      placeholder="Cari video, musik, podcast, tutorial di YouTube..."
+                      className="w-full bg-transparent outline-none text-sm min-w-0 select-text"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="h-11 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Cari Video
+                  </button>
+                </form>
+              </div>
+
+              {/* Clean Topic Switcher (flat underline buttons) */}
+              <div className="flex items-center gap-4 border-b border-slate-400/15 overflow-x-auto no-scrollbar text-xs">
+                {[
+                  { label: 'Populer', query: 'video populer indonesia' },
+                  { label: 'Musik', query: 'lagu musik hits indonesia' },
+                  { label: 'Berita', query: 'berita terbaru hari ini indonesia' },
+                  { label: 'Gaming', query: 'gaming indonesia terbaru' },
+                  { label: 'Teknologi', query: 'review gadget teknologi indonesia' },
+                ].map((topic) => {
+                  const active = ytActiveQuery === topic.query && !ytActiveVideo;
+                  return (
+                    <button
+                      key={topic.label}
+                      type="button"
+                      onClick={() => {
+                        setYtActiveQuery(topic.query);
+                        setYtQueryInput(topic.label);
+                        setYtActiveVideo(null);
+                      }}
+                      className={`pb-2.5 border-b-2 font-semibold transition whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'border-red-600 text-red-600 dark:text-red-400'
+                          : 'border-transparent opacity-65 hover:opacity-100'
+                      }`}
+                    >
+                      {topic.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Embedded Video Player when a video is selected */}
+              {ytActiveVideo && (
+                <div className="space-y-3 pb-4 border-b border-slate-400/15">
+                  <div className="w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-md">
+                    <iframe
+                      key={`yt-player-${ytActiveVideo.id}-${ytReloadTick}`}
+                      src={`https://www.youtube.com/embed/${ytActiveVideo.id}?autoplay=1&rel=0&playsinline=1`}
+                      title={ytActiveVideo.title}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                      allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="w-full h-full border-0"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <h2 className="text-base sm:text-lg font-bold leading-snug">
+                        {ytActiveVideo.title}
+                      </h2>
+                      <p className="text-xs opacity-65">{ytActiveVideo.channel}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (hasActiveChat && onShareUrlToChat) {
+                            onShareUrlToChat(ytActiveVideo.url, ytActiveVideo.title);
+                            onClose();
+                          } else {
+                            navigator.clipboard?.writeText(ytActiveVideo.url).then(() => {
+                              onShowToast?.('Tautan Video Disalin', ytActiveVideo.title);
+                            });
+                          }
+                        }}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <i className={`fa-solid ${hasActiveChat ? 'fa-paper-plane' : 'fa-link'} text-[11px]`}></i>
+                        <span>{hasActiveChat ? 'Kirim ke Chat' : 'Salin Video'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setYtActiveVideo(null)}
+                        className="min-h-[38px] px-3 rounded-xl bg-slate-500/12 hover:bg-slate-500/20 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        Tutup Pemutar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Video Grid Results */}
+              {ytLoading && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {[1, 2, 3, 4, 5, 6].map((i) => (
+                    <div key={i} className="space-y-2 animate-pulse">
+                      <div className="aspect-video rounded-xl bg-slate-400/20" />
+                      <div className="h-4 w-4/5 bg-slate-400/20 rounded" />
+                      <div className="h-3 w-1/2 bg-slate-400/15 rounded" />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!ytLoading && ytError && (
+                <div className="jelly-glass rounded-2xl p-4 text-xs opacity-80">{ytError}</div>
+              )}
+
+              {!ytLoading && !ytError && ytVideos.length === 0 && (
+                <div className="jelly-glass rounded-2xl p-5 text-xs opacity-75">
+                  Video tidak ditemukan untuk kata kunci tersebut. Coba cari kata kunci yang lebih umum.
+                </div>
+              )}
+
+              {!ytLoading && ytVideos.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {ytVideos.map((v) => {
+                    const isPlaying = ytActiveVideo?.id === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => {
+                          setYtActiveVideo({
+                            id: v.id,
+                            title: v.title,
+                            channel: v.channel,
+                            url: v.url,
+                          });
+                          updateTab(activeTab.id, (t) => ({
+                            ...t,
+                            url: v.url,
+                            title: v.title,
+                          }));
+                          recordHistory(v.url, v.title, 'youtube');
+                        }}
+                        className={`group text-left rounded-2xl overflow-hidden border transition cursor-pointer flex flex-col ${
+                          isPlaying
+                            ? 'border-red-500 bg-red-500/5'
+                            : 'border-slate-400/15 hover:border-slate-400/35 bg-white/60 dark:bg-slate-900/60'
+                        }`}
+                      >
+                        <div className="relative aspect-video w-full bg-slate-900 overflow-hidden">
+                          <img
+                            src={v.thumbnail}
+                            alt={v.title}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                          />
+                          <div className="absolute inset-0 bg-black/15 group-hover:bg-black/5 flex items-center justify-center transition">
+                            <span className="w-11 h-11 rounded-full bg-red-600/95 text-white flex items-center justify-center shadow-lg">
+                              <i className={`fa-solid ${isPlaying ? 'fa-volume-high' : 'fa-play'} text-sm ml-0.5`}></i>
+                            </span>
+                          </div>
+                        </div>
+                        <div className="p-3 space-y-1 flex-1">
+                          <p className="text-xs font-bold leading-snug line-clamp-2">{v.title}</p>
+                          <p className="text-[11px] opacity-60 truncate">{v.channel}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* READER MODE VIEW (clean bypass for X-Frame-Options blocked official websites on Web!) */}
         {!showTabSwitcher && isHttp && activeTab.mode === 'reader' && (
           <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 bg-white/85 dark:bg-slate-950/90">
             <div className="max-w-[68ch] mx-auto space-y-5 pb-12">
@@ -1274,27 +1674,26 @@ export const LyinqboBrowser: React.FC<Props> = ({
               {!readerLoading && readerError && (
                 <div className="py-10 max-w-md mx-auto text-center space-y-4">
                   <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 flex items-center justify-center mx-auto">
-                    <i className="fa-solid fa-shield-halved text-lg"></i>
+                    <i className="fa-solid fa-globe text-lg"></i>
                   </div>
                   <div className="space-y-1.5">
-                    <h2 className="text-base font-bold">Situs Membatasi Tampilan Langsung</h2>
+                    <h2 className="text-base font-bold">Halaman Butuh Interaksi Penuh</h2>
                     <p className="text-xs opacity-70 leading-relaxed">{readerError}</p>
                   </div>
                   <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
                     <button
                       type="button"
-                      onClick={() => handleOpenExternal(activeTab.url)}
-                      className="min-h-[44px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                      onClick={() => handleSwitchMode('embed')}
+                      className="min-h-[44px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
                     >
-                      <i className="fa-solid fa-arrow-up-right-from-square text-xs"></i>
-                      <span>Buka di Tab Resmi</span>
+                      Coba Mode Web Penuh
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleSwitchMode('embed')}
+                      onClick={() => navigateTabTo(activeTab.id, extractHostname(activeTab.url))}
                       className="min-h-[44px] px-5 rounded-xl bg-slate-500/12 hover:bg-slate-500/20 text-xs font-semibold cursor-pointer"
                     >
-                      Coba Mode Embed
+                      Cari di LYinqbo
                     </button>
                   </div>
                 </div>
@@ -1431,63 +1830,13 @@ export const LyinqboBrowser: React.FC<Props> = ({
           </div>
         )}
 
-        {/* OFFICIAL SYSTEM TAB LAUNCHER (for Instagram, TikTok, Tokopedia, Shopee, Google login, etc.) */}
-        {!showTabSwitcher && isHttp && activeTab.mode === 'external' && (
-          <div className="flex-1 overflow-y-auto px-4 py-10 flex items-center justify-center">
-            <div className="max-w-md w-full jelly-glass rounded-3xl p-6 sm:p-7 text-center space-y-5">
-              <div
-                className="w-16 h-16 rounded-2xl text-white font-extrabold text-xl flex items-center justify-center mx-auto shadow-sm"
-                style={{ backgroundColor: pickAccentForHost(extractHostname(activeTab.url)) }}
-              >
-                {getMonogram(extractHostname(activeTab.url))}
-              </div>
-              <div className="space-y-1.5">
-                <h2 className="text-lg font-bold tracking-tight">{extractHostname(activeTab.url)}</h2>
-                <p className="text-xs opacity-70 leading-relaxed">
-                  {urlAnalysis?.reason ||
-                    'Situs resmi ini memerlukan tab browser sistem agar tampilan, login akun, dan keamanannya berjalan penuh.'}
-                </p>
-              </div>
-              <div className="space-y-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleOpenExternal(activeTab.url)}
-                  className="w-full min-h-[48px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
-                >
-                  <i className="fa-solid fa-arrow-up-right-from-square text-xs"></i>
-                  <span>Buka di Tab Resmi</span>
-                </button>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchMode('reader')}
-                    className="min-h-[42px] px-3 rounded-xl bg-slate-500/12 hover:bg-slate-500/20 text-xs font-semibold cursor-pointer"
-                  >
-                    Coba Mode Baca
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchMode('embed')}
-                    className="min-h-[42px] px-3 rounded-xl bg-slate-500/12 hover:bg-slate-500/20 text-xs font-semibold cursor-pointer"
-                  >
-                    Paksa Embed
-                  </button>
-                </div>
-              </div>
-              <p className="text-[11px] opacity-50 leading-relaxed">
-                Pada APK Android, halaman dibuka lewat Chrome Custom Tabs sehingga Anda cukup menekan tombol tutup untuk kembali langsung ke chat ini.
-              </p>
-            </div>
-          </div>
-        )}
-
         {/* DIRECT EMBED IFRAME VIEW */}
         {!showTabSwitcher && isHttp && activeTab.mode === 'embed' && urlAnalysis && (
           <div className="flex-1 flex flex-col min-h-0 relative bg-white dark:bg-slate-950">
             {iframeStalled && (
               <div className="shrink-0 px-3 py-2 bg-amber-500/15 border-b border-amber-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-medium">
-                  Halaman kosong atau terlalu lama dimuat? Situs mungkin menolak iframe.
+                  Halaman kosong atau lambat dimuat? Beralih ke Mode Baca agar tetap terbuka di sini.
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -1502,7 +1851,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
                     onClick={() => handleOpenExternal(activeTab.url)}
                     className="px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white font-semibold text-[11px] cursor-pointer whitespace-nowrap"
                   >
-                    Tab Resmi
+                    Tab Luar
                   </button>
                 </div>
               </div>
@@ -1512,10 +1861,10 @@ export const LyinqboBrowser: React.FC<Props> = ({
               key={`${activeTab.id}-${urlAnalysis.embedUrl}-${iframeReloadTick}`}
               src={urlAnalysis.embedUrl}
               title={activeTab.title}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-presentation"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
               allowFullScreen
-              referrerPolicy="no-referrer"
+              referrerPolicy="strict-origin-when-cross-origin"
               onLoad={() => {
                 setIframeLoading(false);
                 setIframeStalled(false);
