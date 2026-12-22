@@ -18,7 +18,7 @@ const variablesGradlePath = path.join(androidDir, 'variables.gradle');
 const keystoreSrcPath = path.join(rootDir, 'scripts/lumo-signing.keystore');
 const keystoreDestPath = path.join(appDir, 'lumo-signing.keystore');
 
-console.log('--- Configuring Android for Lyinqi Chat v1.8.1 ---');
+console.log('--- Configuring Android for Lyinqi Chat v1.8.2 ---');
 
 // 1. Copy deterministic Lumo signing keystore so every APK update installs cleanly without signature conflict
 if (fs.existsSync(keystoreSrcPath) && fs.existsSync(appDir)) {
@@ -349,7 +349,10 @@ public class LyinqboWebViewPlugin extends Plugin {
             toolbar.addView(urlInput, urlLp);
 
             TextView reloadBtn = createIconButton(activity, "↻", 17, false);
-            toolbar.addView(reloadBtn, new LinearLayout.LayoutParams(dp(activity, 36), dp(activity, 38)));
+            toolbar.addView(reloadBtn, new LinearLayout.LayoutParams(dp(activity, 34), dp(activity, 38)));
+
+            TextView homeBtn = createIconButton(activity, "⌂", 17, false);
+            toolbar.addView(homeBtn, new LinearLayout.LayoutParams(dp(activity, 34), dp(activity, 38)));
 
             TextView shareBtn = createIconButton(activity, "Kirim", 11, true);
             LinearLayout.LayoutParams shareLp = new LinearLayout.LayoutParams(
@@ -576,7 +579,18 @@ public class LyinqboWebViewPlugin extends Plugin {
 
             reloadBtn.setOnClickListener(v -> webView.reload());
 
+            homeBtn.setOnClickListener(v -> dialog.dismiss());
+
             closeBtn.setOnClickListener(v -> dialog.dismiss());
+
+            webView.setDownloadListener((dlUrl, userAgent, contentDisposition, mimetype, contentLength) -> {
+                if (dlUrl != null && (dlUrl.startsWith("http://") || dlUrl.startsWith("https://"))) {
+                    try {
+                        Intent dlIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl));
+                        activity.startActivity(dlIntent);
+                    } catch (Exception ignored) {}
+                }
+            });
 
             shareBtn.setOnClickListener(v -> {
                 JSObject shareObj = new JSObject();
@@ -734,8 +748,8 @@ if (hasGoogleServicesJson && fs.existsSync(rootBuildGradlePath)) {
 
 if (fs.existsSync(buildGradlePath)) {
   let gradle = fs.readFileSync(buildGradlePath, 'utf8');
-  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 181');
-  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.8.1"');
+  gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode 182');
+  gradle = gradle.replace(/versionName\s+".*?"/, 'versionName "1.8.2"');
 
   if (!gradle.includes('lumoSigning')) {
     const signingBlock = `    signingConfigs {
@@ -767,7 +781,7 @@ if (fs.existsSync(buildGradlePath)) {
   }
 
   fs.writeFileSync(buildGradlePath, gradle, 'utf8');
-  console.log('✓ build.gradle configured to Version 1.8.1 (versionCode 181) with release signing.');
+  console.log('✓ build.gradle configured to Version 1.8.2 (versionCode 182) with release signing.');
 }
 
 // 6. Add monochrome notification vector icon (ic_stat_lumo.xml) & notification color for Android

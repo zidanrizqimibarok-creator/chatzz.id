@@ -7,12 +7,10 @@ import {
   LyinqboHistoryItem,
   LyinqboSearchResult,
   LyinqboViewMode,
-  ReaderArticle,
-  InlineSpan,
   YouTubeVideoItem,
   analyzeTargetUrl,
+  buildWebProxyUrl,
   extractHostname,
-  fetchReaderArticle,
   formatRelativeTimeId,
   getMonogram,
   isValidHttpUrl,
@@ -33,7 +31,8 @@ import { LyinqboWebView, isNativeLyinqboSupported } from '../lib/lyinqboNative';
 
 export interface LyinqboTab {
   id: string;
-  url: string; // LYINQBO_HOME_URL, lyinqbo://search?q=..., or https://...
+  url: string;
+  loadUrl: string;
   title: string;
   mode: LyinqboViewMode;
   history: string[];
@@ -58,49 +57,12 @@ function createTab(url = LYINQBO_HOME_URL, title = 'Beranda'): LyinqboTab {
   return {
     id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     url,
+    loadUrl: url,
     title: isHttp ? extractHostname(url) : title,
-    mode: analysis ? analysis.recommendedMode : 'embed',
+    mode: analysis ? analysis.recommendedMode : 'web',
     history: [url],
     historyIndex: 0,
   };
-}
-
-function renderInlineSpans(
-  spans: InlineSpan[],
-  onOpenLink: (url: string) => void
-): React.ReactNode {
-  return spans.map((sp, i) => {
-    if (sp.type === 'bold') {
-      return (
-        <strong key={i} className="font-semibold">
-          {sp.text}
-        </strong>
-      );
-    }
-    if (sp.type === 'code') {
-      return (
-        <code
-          key={i}
-          className="px-1.5 py-0.5 rounded bg-slate-500/15 font-mono text-[0.9em]"
-        >
-          {sp.text}
-        </code>
-      );
-    }
-    if (sp.type === 'link') {
-      return (
-        <button
-          key={i}
-          type="button"
-          onClick={() => onOpenLink(sp.url)}
-          className="text-sky-600 dark:text-sky-400 underline underline-offset-2 hover:opacity-80 break-words text-left inline cursor-pointer"
-        >
-          {sp.text}
-        </button>
-      );
-    }
-    return <React.Fragment key={i}>{sp.text}</React.Fragment>;
-  });
 }
 
 export const LyinqboBrowser: React.FC<Props> = ({
@@ -132,24 +94,16 @@ export const LyinqboBrowser: React.FC<Props> = ({
   const [newBmUrl, setNewBmUrl] = useState('');
   const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
 
-  // Reader Mode state
-  const [readerArticle, setReaderArticle] = useState<ReaderArticle | null>(null);
-  const [readerLoading, setReaderLoading] = useState(false);
-  const [readerError, setReaderError] = useState<string | null>(null);
-  const [readerFontSize, setReaderFontSize] = useState<number>(15);
-  const [readerReloadTick, setReaderReloadTick] = useState(0);
-
   // Search state
   const [searchResults, setSearchResults] = useState<LyinqboSearchResult[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
-  // Embed iframe state
+  // Web iframe state
   const [iframeLoading, setIframeLoading] = useState(false);
-  const [iframeStalled, setIframeStalled] = useState(false);
   const [iframeReloadTick, setIframeReloadTick] = useState(0);
 
-  // YouTube Hub state (Web in-app player & video search)
+  // YouTube state (Web in-app player & video search)
   const [ytQueryInput, setYtQueryInput] = useState('');
   const [ytActiveQuery, setYtActiveQuery] = useState('video populer indonesia');
   const [ytVideos, setYtVideos] = useState<YouTubeVideoItem[]>([]);
@@ -174,7 +128,6 @@ export const LyinqboBrowser: React.FC<Props> = ({
   onCloseRef.current = onClose;
   onShowToastRef.current = onShowToast;
 
-  // Guarantee activeTabId always points to an existing tab
   const activeTab = useMemo(() => {
     const found = tabs.find((t) => t.id === activeTabId);
     return found || tabs[0];
@@ -190,7 +143,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
     [isHttp, bookmarks, activeTab.url]
   );
 
-  // Sync omnibar text when active tab changes (only when not actively editing)
+  // Sync omnibar text when active tab changes (unless user is typing)
   useEffect(() => {
     if (isOmnibarFocused) return;
     if (isHome) {
@@ -211,7 +164,57 @@ export const LyinqboBrowser: React.FC<Props> = ({
     setHistoryItems((prev) => pushHistoryItem(prev, { url, title, mode }));
   }, []);
 
-  // Native Android Chromium WebView event bridge (never leaves Lyinqi Chat!)
+  // Listen to link navigation & title updates from proxied Web iframe
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleMessage = (ev: MessageEvent) => {
+      const data = ev?.data;
+      if (!data || typeof data !== 'object') return;
+
+      if (data.type === 'LYINQBO_NAVIGATING' && typeof data.url === 'string' && isValidHttpUrl(data.url)) {
+        setIframeLoading(true);
+        const nextUrl = data.url;
+        const host = extractHostname(nextUrl);
+        updateTab(activeTab.id, (t) => {
+          const baseHist = t.history.slice(0, t.historyIndex + 1);
+          const nextHist = baseHist[baseHist.length - 1] === nextUrl ? baseHist : [...baseHist, nextUrl];
+          return {
+            ...t,
+            url: nextUrl,
+            title: host,
+            history: nextHist,
+            historyIndex: nextHist.length - 1,
+          };
+        });
+      } else if (data.type === 'LYINQBO_PAGE_INFO' && typeof data.url === 'string' && isValidHttpUrl(data.url)) {
+        setIframeLoading(false);
+        const pageUrl = data.url;
+        const cleanTitle =
+          typeof data.title === 'string' && data.title.trim()
+            ? data.title.trim().slice(0, 80)
+            : extractHostname(pageUrl);
+        updateTab(activeTab.id, (t) => {
+          const baseHist = t.history.slice(0, t.historyIndex + 1);
+          const nextHist = baseHist[baseHist.length - 1] === pageUrl ? baseHist : [...baseHist, pageUrl];
+          return {
+            ...t,
+            url: pageUrl,
+            title: cleanTitle,
+            history: nextHist,
+            historyIndex: nextHist.length - 1,
+          };
+        });
+        recordHistory(pageUrl, cleanTitle, 'web');
+      } else if (data.type === 'LYINQBO_OPEN_EXTERNAL' && typeof data.url === 'string' && isValidHttpUrl(data.url)) {
+        void openInSystemBrowser(data.url);
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [isOpen, activeTab.id, updateTab, recordHistory]);
+
+  // Native Android Chromium WebView event bridge
   useEffect(() => {
     if (!isNativeLyinqboSupported()) return;
     let navHandle: { remove: () => Promise<void> } | null = null;
@@ -219,7 +222,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
 
     LyinqboWebView.addListener('navigated', (ev) => {
       if (ev?.url && isValidHttpUrl(ev.url)) {
-        recordHistory(ev.url, ev.title || extractHostname(ev.url), 'embed');
+        recordHistory(ev.url, ev.title || extractHostname(ev.url), 'web');
       }
     })
       .then((h) => {
@@ -250,9 +253,10 @@ export const LyinqboBrowser: React.FC<Props> = ({
   }, [recordHistory]);
 
   const navigateTabTo = useCallback(
-    (tabId: string, rawInput: string, overrideMode?: LyinqboViewMode) => {
+    (tabId: string, rawInput: string) => {
       setBlockedNotice(null);
       const resolved = resolveOmnibarInput(rawInput);
+
       if (resolved.kind === 'empty') {
         updateTab(tabId, (t) => {
           const baseHist = t.history.slice(0, t.historyIndex + 1);
@@ -263,8 +267,9 @@ export const LyinqboBrowser: React.FC<Props> = ({
           return {
             ...t,
             url: LYINQBO_HOME_URL,
+            loadUrl: LYINQBO_HOME_URL,
             title: 'Beranda',
-            mode: 'embed',
+            mode: 'web',
             history: nextHist,
             historyIndex: nextHist.length - 1,
           };
@@ -290,8 +295,9 @@ export const LyinqboBrowser: React.FC<Props> = ({
           return {
             ...t,
             url: resolved.url,
+            loadUrl: resolved.url,
             title: searchTitle,
-            mode: 'embed',
+            mode: 'web',
             history: nextHist,
             historyIndex: nextHist.length - 1,
           };
@@ -307,35 +313,20 @@ export const LyinqboBrowser: React.FC<Props> = ({
       const analysis = analyzeTargetUrl(resolved.url);
       const hostTitle = extractHostname(resolved.url);
 
-      // Android APK: open ANY website directly inside LYinqbo's native Chromium WebView!
-      if (!overrideMode && isNativeLyinqboSupported()) {
-        recordHistory(resolved.url, hostTitle, 'embed');
+      // Android APK: ALWAYS use full native Chromium WebView inside the app (or Chrome Custom Tabs fallback, never a broken HTML iframe)
+      if (isNativeLyinqboSupported()) {
+        recordHistory(resolved.url, hostTitle, 'web');
         setIsOmnibarFocused(false);
         setShowTabSwitcher(false);
         omnibarRef.current?.blur();
         LyinqboWebView.open({ url: resolved.url, title: hostTitle }).catch(() => {
-          // Graceful fallback to web view modes if native plugin is unavailable
-          updateTab(tabId, (t) => {
-            const baseHist = t.history.slice(0, t.historyIndex + 1);
-            const nextHist =
-              baseHist[baseHist.length - 1] === resolved.url
-                ? baseHist
-                : [...baseHist, resolved.url];
-            return {
-              ...t,
-              url: resolved.url,
-              title: hostTitle,
-              mode: analysis.recommendedMode,
-              history: nextHist,
-              historyIndex: nextHist.length - 1,
-            };
-          });
+          void openInSystemBrowser(resolved.url);
         });
         return;
       }
 
-      // Web: turn Google/DuckDuckGo/Bing search URLs or homepages cleanly into LYinqbo's interactive Web Search
-      if (!overrideMode && (analysis.detectedSearchQuery || analysis.isSearchEngineHome)) {
+      // Web: convert google.com / bing.com / duckduckgo.com search or homepage directly into clean search view
+      if (analysis.detectedSearchQuery || analysis.isSearchEngineHome) {
         const q = analysis.detectedSearchQuery || 'berita populer indonesia';
         const searchUrl = makeSearchUrl(q);
         const searchTitle = `Cari: ${q}`;
@@ -346,8 +337,9 @@ export const LyinqboBrowser: React.FC<Props> = ({
           return {
             ...t,
             url: searchUrl,
+            loadUrl: searchUrl,
             title: searchTitle,
-            mode: 'embed',
+            mode: 'web',
             history: nextHist,
             historyIndex: nextHist.length - 1,
           };
@@ -359,8 +351,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
         return;
       }
 
-      const chosenMode = overrideMode || analysis.recommendedMode;
-
+      const chosenMode = analysis.recommendedMode;
       updateTab(tabId, (t) => {
         const baseHist = t.history.slice(0, t.historyIndex + 1);
         const nextHist =
@@ -370,6 +361,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
         return {
           ...t,
           url: resolved.url,
+          loadUrl: resolved.url,
           title: analysis.isYouTubeSite ? 'YouTube' : hostTitle,
           mode: chosenMode,
           history: nextHist,
@@ -384,15 +376,14 @@ export const LyinqboBrowser: React.FC<Props> = ({
     [updateTab, recordHistory, onShowToast]
   );
 
-  // Open chat links inside LYinqbo when triggered from ChatScreen/GroupChatScreen/GlobalChatScreen
+  // Open chat links directly inside LYinqbo
   useEffect(() => {
     if (!isOpen || !initialUrl || !openNonce) return;
     if (lastHandledOpenNonceRef.current === openNonce) return;
     lastHandledOpenNonceRef.current = openNonce;
     const resolved = resolveOmnibarInput(initialUrl);
     if (resolved.kind === 'url') {
-      const targetTabId = activeTab.id;
-      navigateTabTo(targetTabId, resolved.url);
+      navigateTabTo(activeTab.id, resolved.url);
     }
   }, [isOpen, initialUrl, openNonce, activeTab.id, navigateTabTo]);
 
@@ -420,8 +411,8 @@ export const LyinqboBrowser: React.FC<Props> = ({
         if (!ctrl.signal.aborted) {
           setSearchError(
             err?.name === 'AbortError'
-              ? 'Pencarian terlalu lama. Gunakan tautan mesin pencari di bawah.'
-              : 'Tidak dapat memuat hasil langsung. Gunakan mesin pencari di bawah.'
+              ? 'Pencarian terlalu lama. Coba kata kunci lain.'
+              : 'Tidak dapat memuat hasil saat ini.'
           );
           setSearchLoading(false);
         }
@@ -434,7 +425,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
     };
   }, [isOpen, isSearch, searchQuery]);
 
-  // Execute YouTube Hub video loader when active tab is in 'youtube' mode
+  // Execute YouTube video loader when active tab opens YouTube on Web
   useEffect(() => {
     if (!isOpen || !isHttp || activeTab.mode !== 'youtube') {
       setYtLoading(false);
@@ -498,63 +489,18 @@ export const LyinqboBrowser: React.FC<Props> = ({
     ytReloadTick,
   ]);
 
-  // Execute Reader Mode fetch when active tab is in 'reader' mode
+  // Track iframe loading state when active tab loads a webpage
   useEffect(() => {
-    if (!isOpen || !isHttp || activeTab.mode !== 'reader') {
-      setReaderArticle(null);
-      setReaderLoading(false);
-      setReaderError(null);
-      return;
-    }
-    const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), 11000);
-    setReaderLoading(true);
-    setReaderError(null);
-    setReaderArticle(null);
-
-    fetchReaderArticle(activeTab.url, ctrl.signal)
-      .then((article) => {
-        if (!ctrl.signal.aborted) {
-          setReaderArticle(article);
-          setReaderLoading(false);
-          updateTab(activeTab.id, (t) =>
-            t.url === activeTab.url ? { ...t, title: article.title } : t
-          );
-          recordHistory(activeTab.url, article.title, 'reader');
-        }
-      })
-      .catch((err) => {
-        if (!ctrl.signal.aborted) {
-          setReaderError(
-            err?.name === 'AbortError'
-              ? 'Waktu muat halaman habis. Coba muat ulang atau beralih ke mode Embed.'
-              : err?.message || 'Halaman ini menggunakan proteksi JavaScript penuh. Coba Mode Embed atau Tab Luar.'
-          );
-          setReaderLoading(false);
-        }
-      })
-      .finally(() => clearTimeout(timeout));
-
-    return () => {
-      clearTimeout(timeout);
-      ctrl.abort();
-    };
-  }, [isOpen, isHttp, activeTab.id, activeTab.url, activeTab.mode, readerReloadTick, updateTab, recordHistory]);
-
-  // Track iframe loading & stalled hint for unknown sites that silently refuse framing
-  useEffect(() => {
-    if (!isOpen || !isHttp || activeTab.mode !== 'embed') {
+    if (!isOpen || !isHttp || activeTab.mode !== 'web') {
       setIframeLoading(false);
-      setIframeStalled(false);
       return;
     }
     setIframeLoading(true);
-    setIframeStalled(false);
     const timer = setTimeout(() => {
-      setIframeStalled(true);
-    }, 7000);
+      setIframeLoading(false);
+    }, 10000);
     return () => clearTimeout(timer);
-  }, [isOpen, isHttp, activeTab.url, activeTab.mode, iframeReloadTick]);
+  }, [isOpen, isHttp, activeTab.loadUrl, activeTab.mode, iframeReloadTick]);
 
   const handleGoBack = useCallback(() => {
     if (showTabSwitcher) {
@@ -572,12 +518,13 @@ export const LyinqboBrowser: React.FC<Props> = ({
       updateTab(activeTab.id, (t) => ({
         ...t,
         url: targetUrl,
+        loadUrl: targetUrl,
         title: isValidHttpUrl(targetUrl)
           ? extractHostname(targetUrl)
           : targetUrl === LYINQBO_HOME_URL
           ? 'Beranda'
           : `Cari: ${parseSearchQueryFromUrl(targetUrl) || ''}`,
-        mode: nextAnalysis ? nextAnalysis.recommendedMode : 'embed',
+        mode: nextAnalysis ? nextAnalysis.recommendedMode : 'web',
         historyIndex: nextIndex,
       }));
       return true;
@@ -589,7 +536,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
     return false;
   }, [showTabSwitcher, showAddBookmark, activeTab, updateTab, navigateTabTo]);
 
-  // Register Android hardware back button handler cleanly with App.tsx
+  // Hardware back handler
   useEffect(() => {
     if (!registerBackHandler) return;
     if (!isOpen) {
@@ -619,40 +566,31 @@ export const LyinqboBrowser: React.FC<Props> = ({
     updateTab(activeTab.id, (t) => ({
       ...t,
       url: targetUrl,
+      loadUrl: targetUrl,
       title: isValidHttpUrl(targetUrl)
         ? extractHostname(targetUrl)
         : targetUrl === LYINQBO_HOME_URL
         ? 'Beranda'
         : `Cari: ${parseSearchQueryFromUrl(targetUrl) || ''}`,
-      mode: nextAnalysis ? nextAnalysis.recommendedMode : 'embed',
+      mode: nextAnalysis ? nextAnalysis.recommendedMode : 'web',
       historyIndex: nextIndex,
     }));
   };
 
   const handleReload = () => {
-    if (activeTab.mode === 'reader') {
-      setReaderReloadTick((n) => n + 1);
-    } else if (activeTab.mode === 'youtube') {
+    if (activeTab.mode === 'youtube') {
       setYtReloadTick((n) => n + 1);
-    } else if (activeTab.mode === 'embed') {
+    } else if (isHttp && activeTab.mode === 'web') {
+      updateTab(activeTab.id, (t) => ({ ...t, loadUrl: t.url }));
       setIframeReloadTick((n) => n + 1);
     } else if (isSearch) {
       navigateTabTo(activeTab.id, activeTab.url);
     }
   };
 
-  const handleSwitchMode = (mode: LyinqboViewMode) => {
-    if (!isHttp) return;
-    if (mode === 'external') {
-      void handleOpenExternal(activeTab.url);
-      return;
-    }
-    updateTab(activeTab.id, (t) => ({ ...t, mode }));
-  };
-
   const handleNewTab = (url = LYINQBO_HOME_URL) => {
     if (tabs.length >= MAX_TABS) {
-      onShowToast?.('Batas Tab Tercapai', `Maksimal ${MAX_TABS} tab aktif agar tetap ringan.`);
+      onShowToast?.('Batas Tab Tercapai', `Maksimal ${MAX_TABS} tab aktif.`);
       return;
     }
     const nt = createTab(url);
@@ -684,7 +622,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
       const next = bookmarks.filter((b) => b.url !== activeTab.url);
       setBookmarks(next);
       saveBookmarks(next);
-      onShowToast?.('Bookmark Dihapus', `${extractHostname(activeTab.url)} dihapus dari pintasan.`);
+      onShowToast?.('Bookmark Dihapus', `${extractHostname(activeTab.url)} dihapus.`);
     } else {
       const host = extractHostname(activeTab.url);
       const item: LyinqboBookmark = {
@@ -697,7 +635,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
       const next = [...bookmarks, item];
       setBookmarks(next);
       saveBookmarks(next);
-      onShowToast?.('Disimpan ke Beranda', `${item.title} ditambahkan ke Situs Cepat LYinqbo.`);
+      onShowToast?.('Disimpan ke Beranda', `${item.title} ditambahkan.`);
     }
   };
 
@@ -728,9 +666,8 @@ export const LyinqboBrowser: React.FC<Props> = ({
 
   const handleRemoveBookmark = (id: string) => {
     const next = bookmarks.filter((b) => b.id !== id);
-    const safe = next.length > 0 ? next : [];
-    setBookmarks(safe);
-    saveBookmarks(safe);
+    setBookmarks(next);
+    saveBookmarks(next);
   };
 
   const handleClearHistory = () => {
@@ -762,15 +699,6 @@ export const LyinqboBrowser: React.FC<Props> = ({
     }
   };
 
-  const handleOpenExternal = async (url?: string) => {
-    const target = url || (isHttp ? activeTab.url : '');
-    if (!target || !isValidHttpUrl(target)) return;
-    const ok = await openInSystemBrowser(target);
-    if (!ok) {
-      onShowToast?.('Gagal Membuka', 'Salin tautan lalu buka lewat browser perangkat.');
-    }
-  };
-
   const handleOmnibarSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     navigateTabTo(activeTab.id, omnibarText);
@@ -783,7 +711,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
     setHomeInput('');
   };
 
-  const isAnyLoading = iframeLoading || readerLoading || searchLoading || ytLoading;
+  const isAnyLoading = iframeLoading || searchLoading || ytLoading;
 
   return (
     <div
@@ -791,9 +719,8 @@ export const LyinqboBrowser: React.FC<Props> = ({
       role="dialog"
       aria-label="Browser LYinqbo"
     >
-      {/* Top Compact Browser Chrome Bar (<=56px on mobile) */}
+      {/* Standard Chrome-like Top Toolbar */}
       <header className="shrink-0 h-14 px-2 sm:px-3 flex items-center gap-1.5 sm:gap-2 jelly-bar border-b border-slate-400/15 relative z-20">
-        {/* Back button to Chat when on Home, or page back */}
         <button
           type="button"
           onClick={() => {
@@ -806,7 +733,6 @@ export const LyinqboBrowser: React.FC<Props> = ({
           <i className="fa-solid fa-arrow-left text-sm"></i>
         </button>
 
-        {/* Desktop Forward / Reload / Home controls */}
         <div className="hidden md:flex items-center gap-1 shrink-0">
           <button
             type="button"
@@ -832,14 +758,14 @@ export const LyinqboBrowser: React.FC<Props> = ({
             type="button"
             onClick={() => navigateTabTo(activeTab.id, LYINQBO_HOME_URL)}
             className="min-h-[38px] min-w-[38px] rounded-full hover:bg-slate-500/10 flex items-center justify-center transition cursor-pointer"
-            title="Beranda LYinqbo"
-            aria-label="Beranda LYinqbo"
+            title="Beranda"
+            aria-label="Beranda"
           >
             <i className="fa-solid fa-house text-xs"></i>
           </button>
         </div>
 
-        {/* Omnibar / Address & Search Input */}
+        {/* Omnibar */}
         <form onSubmit={handleOmnibarSubmit} className="flex-1 min-w-0 relative">
           <div className="h-10 rounded-full bg-slate-500/10 border border-slate-400/20 focus-within:bg-white dark:focus-within:bg-slate-900 focus-within:border-blue-500/60 focus-within:ring-2 focus-within:ring-blue-500/15 flex items-center pl-3 pr-1.5 gap-2 transition">
             <i
@@ -866,7 +792,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
                 e.currentTarget.select();
               }}
               onBlur={() => setIsOmnibarFocused(false)}
-              placeholder="Cari atau ketik alamat situs..."
+              placeholder="Telusuri atau ketik URL"
               className="w-full bg-transparent outline-none text-[13px] min-w-0 placeholder:opacity-55 select-text"
               aria-label="Alamat situs atau pencarian"
             />
@@ -888,8 +814,8 @@ export const LyinqboBrowser: React.FC<Props> = ({
                 type="button"
                 onClick={handleToggleBookmark}
                 className="w-7 h-7 rounded-full hover:bg-slate-500/15 flex items-center justify-center shrink-0 cursor-pointer"
-                title={isBookmarked ? 'Hapus dari Pintasan' : 'Simpan ke Beranda'}
-                aria-label={isBookmarked ? 'Hapus dari Pintasan' : 'Simpan ke Beranda'}
+                title={isBookmarked ? 'Hapus bookmark' : 'Simpan bookmark'}
+                aria-label={isBookmarked ? 'Hapus bookmark' : 'Simpan bookmark'}
               >
                 <i
                   className={`${
@@ -903,7 +829,6 @@ export const LyinqboBrowser: React.FC<Props> = ({
           </div>
         </form>
 
-        {/* Share to Chat (desktop) & Tab Counter & Close */}
         <div className="flex items-center gap-1 shrink-0">
           {isHttp && (
             <button
@@ -923,8 +848,8 @@ export const LyinqboBrowser: React.FC<Props> = ({
             className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition cursor-pointer ${
               showTabSwitcher ? 'bg-blue-600 text-white' : 'hover:bg-slate-500/10'
             }`}
-            title={`Tab Aktif (${tabs.length})`}
-            aria-label={`Tab Aktif (${tabs.length})`}
+            title={`Tab (${tabs.length})`}
+            aria-label={`Tab (${tabs.length})`}
           >
             <span className="w-5 h-5 rounded-[6px] border-[1.75px] border-current flex items-center justify-center text-[10px] font-bold tabular-nums leading-none">
               {tabs.length}
@@ -935,14 +860,13 @@ export const LyinqboBrowser: React.FC<Props> = ({
             type="button"
             onClick={onClose}
             className="min-h-[40px] min-w-[40px] rounded-full hover:bg-slate-500/10 flex items-center justify-center transition cursor-pointer"
-            title="Tutup LYinqbo & Kembali ke Chat"
+            title="Tutup LYinqbo"
             aria-label="Tutup LYinqbo"
           >
             <i className="fa-solid fa-xmark text-base"></i>
           </button>
         </div>
 
-        {/* Thin Loading Indicator */}
         {isAnyLoading && (
           <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-500/15 overflow-hidden">
             <div className="h-full w-1/3 bg-blue-600 animate-pulse rounded-full" />
@@ -950,7 +874,6 @@ export const LyinqboBrowser: React.FC<Props> = ({
         )}
       </header>
 
-      {/* Optional Blocked Scheme Notice */}
       {blockedNotice && (
         <div className="shrink-0 px-4 py-2 bg-rose-500/12 border-b border-rose-500/20 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3">
           <span>{blockedNotice}</span>
@@ -964,75 +887,17 @@ export const LyinqboBrowser: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Smart Mode Switcher Bar when viewing an HTTP(S) page on Web */}
-      {isHttp && !showTabSwitcher && (
-        <div className="shrink-0 px-3 py-1.5 border-b border-slate-400/15 bg-white/50 dark:bg-slate-900/50 backdrop-blur-md flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-1 p-0.5 bg-slate-500/10 rounded-lg shrink-0">
-            {urlAnalysis?.isYouTubeSite && (
-              <button
-                type="button"
-                onClick={() => handleSwitchMode('youtube')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap cursor-pointer ${
-                  activeTab.mode === 'youtube'
-                    ? 'bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 shadow-sm'
-                    : 'opacity-70 hover:opacity-100'
-                }`}
-              >
-                YouTube
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('embed')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap cursor-pointer ${
-                activeTab.mode === 'embed'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
-                  : 'opacity-70 hover:opacity-100'
-              }`}
-            >
-              Web Penuh
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('reader')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap cursor-pointer ${
-                activeTab.mode === 'reader'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
-                  : 'opacity-70 hover:opacity-100'
-              }`}
-            >
-              Mode Baca
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2.5 text-[11px] opacity-70 shrink-0">
-            <span className="hidden sm:inline truncate max-w-[200px] font-mono">
-              {extractHostname(activeTab.url)}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleOpenExternal(activeTab.url)}
-              className="hover:opacity-100 text-blue-600 dark:text-sky-400 font-semibold whitespace-nowrap cursor-pointer flex items-center gap-1"
-              title="Buka di browser luar perangkat"
-            >
-              <span>Tab Luar</span>
-              <i className="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Main Content Viewport */}
       <main className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
-        {/* TAB SWITCHER OVERLAY */}
+        {/* TAB SWITCHER */}
         {showTabSwitcher && (
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="max-w-4xl mx-auto space-y-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-lg font-bold tracking-tight">Tab LYinqbo</h2>
+                  <h2 className="text-lg font-bold tracking-tight">Tab Terbuka</h2>
                   <p className="text-xs opacity-60 mt-0.5 tabular-nums">
-                    {tabs.length} dari {MAX_TABS} tab aktif
+                    {tabs.length} dari {MAX_TABS} tab
                   </p>
                 </div>
                 <button
@@ -1100,18 +965,6 @@ export const LyinqboBrowser: React.FC<Props> = ({
                           <i className="fa-solid fa-xmark text-xs"></i>
                         </button>
                       </div>
-                      <div className="mt-3 pt-2 border-t border-slate-400/15 flex items-center justify-between text-[11px] opacity-60">
-                        <span>{isCurr ? 'Sedang dibuka' : 'Ketuk untuk beralih'}</span>
-                        <span>
-                          {tab.url === LYINQBO_HOME_URL
-                            ? 'Beranda'
-                            : tab.mode === 'reader'
-                            ? 'Mode Baca'
-                            : tab.mode === 'external'
-                            ? 'Tab Resmi'
-                            : 'Embed'}
-                        </span>
-                      </div>
                     </div>
                   );
                 })}
@@ -1120,12 +973,12 @@ export const LyinqboBrowser: React.FC<Props> = ({
           </div>
         )}
 
-        {/* HOME BROWSER VIEW */}
+        {/* CHROME-STYLE HOME SCREEN */}
         {!showTabSwitcher && isHome && (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
-            <div className="max-w-4xl mx-auto space-y-9">
-              {/* Brand Hero & Unified Search Box */}
-              <div className="flex flex-col items-center text-center space-y-5 pt-2 sm:pt-4">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+            <div className="max-w-3xl mx-auto space-y-10">
+              {/* Brand Hero & Search Input */}
+              <div className="flex flex-col items-center text-center space-y-6 pt-2">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-[14px] bg-[#1D4ED8] flex items-center justify-center shadow-sm">
                     <svg viewBox="0 0 40 40" className="w-6 h-6" fill="none" aria-hidden="true">
@@ -1139,63 +992,42 @@ export const LyinqboBrowser: React.FC<Props> = ({
                       <circle cx="19" cy="19" r="3" fill="#93C5FD" />
                     </svg>
                   </div>
-                  <div className="text-left">
-                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-none">
-                      LYinqbo
-                    </h1>
-                    <p className="text-xs opacity-60 mt-1">Browser bawaan Lyinqi Chat</p>
-                  </div>
+                  <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-none">
+                    LYinqbo
+                  </h1>
                 </div>
 
-                <form
-                  onSubmit={handleHomeSearchSubmit}
-                  className="w-full max-w-2xl"
-                >
-                  <div className="h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-sm focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-600/10 flex items-center pl-4 pr-2 gap-3 transition">
+                <form onSubmit={handleHomeSearchSubmit} className="w-full max-w-2xl">
+                  <div className="h-14 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-sm focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-600/10 flex items-center pl-5 pr-2 gap-3 transition">
                     <i className="fa-solid fa-magnifying-glass text-sm opacity-45 shrink-0"></i>
                     <input
                       type="text"
                       enterKeyHint="search"
                       value={homeInput}
                       onChange={(e) => setHomeInput(e.target.value)}
-                      placeholder="Cari info di web atau ketik alamat (mis. kompas.com)"
+                      placeholder="Telusuri atau ketik URL (mis. detik.com)"
                       className="w-full bg-transparent outline-none text-[15px] min-w-0 placeholder:opacity-50 select-text"
                     />
                     <button
                       type="submit"
-                      className="min-h-[40px] px-4 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[40px] px-5 rounded-full bg-[#1D4ED8] hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       Buka
                     </button>
                   </div>
                 </form>
-
-                {/* Quick search hints */}
-                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs opacity-65">
-                  <span>Coba cepat:</span>
-                  {['Berita hari ini', 'wikipedia.org', 'Sejarah Indonesia', 'MDN CSS Grid'].map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => navigateTabTo(activeTab.id, q)}
-                      className="hover:text-blue-600 dark:hover:text-sky-400 underline-offset-4 hover:underline cursor-pointer whitespace-nowrap"
-                    >
-                      {q}
-                    </button>
-                  ))}
-                </div>
               </div>
 
-              {/* Speed Dial / Situs Cepat */}
+              {/* Speed Dial Grid */}
               <section className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold tracking-tight">Situs Cepat</h2>
+                  <h2 className="text-sm font-bold tracking-tight">Pintasan Situs</h2>
                   <button
                     type="button"
                     onClick={() => setShowAddBookmark((v) => !v)}
                     className="text-xs font-semibold text-blue-600 dark:text-sky-400 hover:underline cursor-pointer whitespace-nowrap"
                   >
-                    {showAddBookmark ? 'Batal' : '+ Tambah Pintasan'}
+                    {showAddBookmark ? 'Batal' : '+ Tambah'}
                   </button>
                 </div>
 
@@ -1223,7 +1055,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
                       type="submit"
                       className="min-h-[42px] px-4 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                     >
-                      Simpan Pintasan
+                      Simpan
                     </button>
                   </form>
                 )}
@@ -1262,33 +1094,11 @@ export const LyinqboBrowser: React.FC<Props> = ({
                 </div>
               </section>
 
-              {/* Browser Capabilities Summary (Self-contained browsing) */}
-              <section className="jelly-glass rounded-2xl p-5 grid grid-cols-1 md:grid-cols-3 gap-5 divide-y md:divide-y-0 md:divide-x divide-slate-400/15">
-                <div className="space-y-1">
-                  <p className="text-xs font-bold">01. Browser Penuh Dalam Aplikasi</p>
-                  <p className="text-xs opacity-65 leading-relaxed">
-                    Buka YouTube, Google, media sosial, berita, dan belanja langsung di dalam LYinqbo tanpa keluar dari Lyinqi Chat.
-                  </p>
-                </div>
-                <div className="pt-4 md:pt-0 md:pl-5 space-y-1">
-                  <p className="text-xs font-bold">02. Pemutar YouTube &amp; Pencarian</p>
-                  <p className="text-xs opacity-65 leading-relaxed">
-                    Cari video dan situs web secara langsung dengan pemutar video terintegrasi serta Mode Baca yang bersih.
-                  </p>
-                </div>
-                <div className="pt-4 md:pt-0 md:pl-5 space-y-1">
-                  <p className="text-xs font-bold">03. Bagikan Cepat ke Obrolan</p>
-                  <p className="text-xs opacity-65 leading-relaxed">
-                    Kirim tautan artikel atau video yang sedang dibuka langsung ke obrolan pribadi maupun grup dengan satu ketukan.
-                  </p>
-                </div>
-              </section>
-
               {/* Recent History */}
-              <section className="space-y-3 pb-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold tracking-tight">Riwayat Terakhir</h2>
-                  {historyItems.length > 0 && (
+              {historyItems.length > 0 && (
+                <section className="space-y-3 pb-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold tracking-tight">Terakhir Dibuka</h2>
                     <button
                       type="button"
                       onClick={handleClearHistory}
@@ -1296,16 +1106,10 @@ export const LyinqboBrowser: React.FC<Props> = ({
                     >
                       Hapus Semua
                     </button>
-                  )}
-                </div>
+                  </div>
 
-                {historyItems.length === 0 ? (
-                  <p className="text-xs opacity-55 py-6 text-center border-t border-slate-400/15">
-                    Belum ada riwayat penelusuran. Coba cari sesuatu atau ketuk salah satu situs cepat di atas.
-                  </p>
-                ) : (
                   <div className="divide-y divide-slate-400/15 border-t border-slate-400/15">
-                    {historyItems.slice(0, 12).map((h) => {
+                    {historyItems.slice(0, 10).map((h) => {
                       const isSearchHist = h.url.startsWith(LYINQBO_SEARCH_PREFIX);
                       const hostLabel = isSearchHist ? 'Pencarian' : extractHostname(h.url);
                       return (
@@ -1345,21 +1149,21 @@ export const LyinqboBrowser: React.FC<Props> = ({
                       );
                     })}
                   </div>
-                )}
-              </section>
+                </section>
+              )}
             </div>
           </div>
         )}
 
-        {/* LIVE SEARCH RESULTS VIEW */}
+        {/* WEB SEARCH RESULTS VIEW */}
         {!showTabSwitcher && isSearch && searchQuery && (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 bg-white dark:bg-slate-950">
             <div className="max-w-3xl mx-auto space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold tracking-tight">Hasil untuk “{searchQuery}”</h2>
                   <p className="text-xs opacity-60 mt-1">
-                    Pilih hasil web di bawah untuk dibuka langsung di LYinqbo, atau cari video di YouTube.
+                    Ketuk tautan untuk membuka halaman situs penuh.
                   </p>
                 </div>
                 <button
@@ -1373,11 +1177,10 @@ export const LyinqboBrowser: React.FC<Props> = ({
                   className="min-h-[38px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
                 >
                   <i className="fa-brands fa-youtube text-sm"></i>
-                  <span>Cari di YouTube</span>
+                  <span>Video YouTube</span>
                 </button>
               </div>
 
-              {/* In-App Web Search Results */}
               {searchLoading && (
                 <div className="space-y-4 py-4">
                   {[1, 2, 3, 4].map((i) => (
@@ -1396,7 +1199,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
 
               {!searchLoading && !searchError && searchResults.length === 0 && (
                 <div className="jelly-glass rounded-2xl p-5 text-xs opacity-75">
-                  Tidak ada hasil langsung untuk kata kunci ini. Coba kata kunci lain atau tekan “Cari di YouTube” di atas.
+                  Tidak ada hasil untuk kata kunci ini. Coba kata kunci lain.
                 </div>
               )}
 
@@ -1422,45 +1225,14 @@ export const LyinqboBrowser: React.FC<Props> = ({
                   ))}
                 </div>
               )}
-
-              {isNativeLyinqboSupported() && (
-                <div className="pt-2 border-t border-slate-400/15 flex flex-wrap items-center gap-3 text-xs opacity-75">
-                  <span>Buka penuh di browser WebView:</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigateTabTo(
-                        activeTab.id,
-                        `https://www.google.com/search?q=${encodeURIComponent(searchQuery)}`
-                      )
-                    }
-                    className="font-semibold text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
-                  >
-                    Google
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigateTabTo(
-                        activeTab.id,
-                        `https://duckduckgo.com/?q=${encodeURIComponent(searchQuery)}`
-                      )
-                    }
-                    className="font-semibold text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
-                  >
-                    DuckDuckGo
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         )}
 
-        {/* IN-APP YOUTUBE PLAYER & VIDEO BROWSER (Web Mode) */}
+        {/* YOUTUBE VIEW (Web Player & Feed — clean, no mode switcher bar) */}
         {!showTabSwitcher && isHttp && activeTab.mode === 'youtube' && (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 bg-white/90 dark:bg-slate-950/95">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 bg-white dark:bg-slate-950">
             <div className="max-w-5xl mx-auto space-y-5 pb-10">
-              {/* YouTube Search & Topic Navigation */}
               <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                 <form
                   onSubmit={(e) => {
@@ -1476,26 +1248,25 @@ export const LyinqboBrowser: React.FC<Props> = ({
                   }}
                   className="flex-1 flex items-center gap-2"
                 >
-                  <div className="flex-1 h-11 rounded-xl bg-slate-500/10 border border-slate-400/20 focus-within:border-red-500 flex items-center px-3 gap-2">
+                  <div className="flex-1 h-11 rounded-full bg-slate-500/10 border border-slate-400/20 focus-within:border-red-500 flex items-center px-4 gap-2.5">
                     <i className="fa-brands fa-youtube text-red-600 text-base shrink-0"></i>
                     <input
                       type="text"
                       value={ytQueryInput}
                       onChange={(e) => setYtQueryInput(e.target.value)}
-                      placeholder="Cari video, musik, podcast, tutorial di YouTube..."
+                      placeholder="Cari video di YouTube..."
                       className="w-full bg-transparent outline-none text-sm min-w-0 select-text"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="h-11 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="h-11 px-5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
-                    Cari Video
+                    Cari
                   </button>
                 </form>
               </div>
 
-              {/* Clean Topic Switcher (flat underline buttons) */}
               <div className="flex items-center gap-4 border-b border-slate-400/15 overflow-x-auto no-scrollbar text-xs">
                 {[
                   { label: 'Populer', query: 'video populer indonesia' },
@@ -1526,7 +1297,6 @@ export const LyinqboBrowser: React.FC<Props> = ({
                 })}
               </div>
 
-              {/* Embedded Video Player when a video is selected */}
               {ytActiveVideo && (
                 <div className="space-y-3 pb-4 border-b border-slate-400/15">
                   <div className="w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-md">
@@ -1577,7 +1347,6 @@ export const LyinqboBrowser: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Video Grid Results */}
               {ytLoading && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -1596,7 +1365,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
 
               {!ytLoading && !ytError && ytVideos.length === 0 && (
                 <div className="jelly-glass rounded-2xl p-5 text-xs opacity-75">
-                  Video tidak ditemukan untuk kata kunci tersebut. Coba cari kata kunci yang lebih umum.
+                  Video tidak ditemukan. Coba kata kunci yang lain.
                 </div>
               )}
 
@@ -1655,231 +1424,25 @@ export const LyinqboBrowser: React.FC<Props> = ({
           </div>
         )}
 
-        {/* READER MODE VIEW (clean bypass for X-Frame-Options blocked official websites on Web!) */}
-        {!showTabSwitcher && isHttp && activeTab.mode === 'reader' && (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 bg-white/85 dark:bg-slate-950/90">
-            <div className="max-w-[68ch] mx-auto space-y-5 pb-12">
-              {readerLoading && (
-                <div className="space-y-4 py-8">
-                  <p className="text-xs opacity-60">
-                    Menyiapkan tampilan baca bersih untuk {extractHostname(activeTab.url)}...
-                  </p>
-                  <div className="h-7 w-3/4 bg-slate-400/20 rounded animate-pulse" />
-                  <div className="h-4 w-full bg-slate-400/15 rounded animate-pulse" />
-                  <div className="h-4 w-11/12 bg-slate-400/15 rounded animate-pulse" />
-                  <div className="h-4 w-2/3 bg-slate-400/15 rounded animate-pulse" />
-                </div>
-              )}
-
-              {!readerLoading && readerError && (
-                <div className="py-10 max-w-md mx-auto text-center space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 flex items-center justify-center mx-auto">
-                    <i className="fa-solid fa-globe text-lg"></i>
-                  </div>
-                  <div className="space-y-1.5">
-                    <h2 className="text-base font-bold">Halaman Butuh Interaksi Penuh</h2>
-                    <p className="text-xs opacity-70 leading-relaxed">{readerError}</p>
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchMode('embed')}
-                      className="min-h-[44px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      Coba Mode Web Penuh
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateTabTo(activeTab.id, extractHostname(activeTab.url))}
-                      className="min-h-[44px] px-5 rounded-xl bg-slate-500/12 hover:bg-slate-500/20 text-xs font-semibold cursor-pointer"
-                    >
-                      Cari di LYinqbo
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {!readerLoading && !readerError && readerArticle && (
-                <>
-                  {/* Clean reader toolbar */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-400/20">
-                    <div className="text-xs opacity-60">
-                      <span>{readerArticle.siteName}</span>
-                      {readerArticle.publishedTime && (
-                        <>
-                          <span aria-hidden="true"> · </span>
-                          <span>{readerArticle.publishedTime}</span>
-                        </>
-                      )}
-                      <span aria-hidden="true"> · </span>
-                      <span>
-                        {readerArticle.via === 'wikipedia-api'
-                          ? 'Wikipedia API'
-                          : 'Mode Pembaca'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setReaderFontSize((s) => Math.max(13, s - 1))}
-                        className="w-8 h-8 rounded-lg bg-slate-500/10 hover:bg-slate-500/20 text-xs font-bold cursor-pointer"
-                        title="Perkecil huruf"
-                      >
-                        A-
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReaderFontSize((s) => Math.min(20, s + 1))}
-                        className="w-8 h-8 rounded-lg bg-slate-500/10 hover:bg-slate-500/20 text-xs font-bold cursor-pointer"
-                        title="Perbesar huruf"
-                      >
-                        A+
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenExternal(readerArticle.sourceUrl)}
-                        className="min-h-[32px] px-3 rounded-lg bg-[#1D4ED8]/10 hover:bg-[#1D4ED8]/20 text-blue-700 dark:text-sky-400 text-xs font-semibold cursor-pointer whitespace-nowrap"
-                      >
-                        Halaman Asli
-                      </button>
-                    </div>
-                  </div>
-
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
-                    {readerArticle.title}
-                  </h1>
-
-                  {readerArticle.thumbnail && (
-                    <img
-                      src={readerArticle.thumbnail}
-                      alt={readerArticle.title}
-                      referrerPolicy="no-referrer"
-                      className="max-h-64 w-auto rounded-2xl object-cover border border-slate-400/20"
-                    />
-                  )}
-
-                  <div
-                    className="space-y-4 leading-[1.72]"
-                    style={{ fontSize: `${readerFontSize}px` }}
-                  >
-                    {readerArticle.blocks.map((block, idx) => {
-                      if (block.type === 'h1') {
-                        return (
-                          <h2 key={idx} className="text-[1.3em] font-bold pt-3 leading-snug">
-                            {renderInlineSpans(block.spans, (u) => navigateTabTo(activeTab.id, u))}
-                          </h2>
-                        );
-                      }
-                      if (block.type === 'h2') {
-                        return (
-                          <h2 key={idx} className="text-[1.2em] font-bold pt-3 leading-snug">
-                            {renderInlineSpans(block.spans, (u) => navigateTabTo(activeTab.id, u))}
-                          </h2>
-                        );
-                      }
-                      if (block.type === 'h3') {
-                        return (
-                          <h3 key={idx} className="text-[1.06em] font-bold pt-2 leading-snug">
-                            {renderInlineSpans(block.spans, (u) => navigateTabTo(activeTab.id, u))}
-                          </h3>
-                        );
-                      }
-                      if (block.type === 'quote') {
-                        return (
-                          <blockquote
-                            key={idx}
-                            className="px-4 py-2.5 rounded-xl bg-slate-500/8 italic opacity-85"
-                          >
-                            {renderInlineSpans(block.spans, (u) => navigateTabTo(activeTab.id, u))}
-                          </blockquote>
-                        );
-                      }
-                      if (block.type === 'bullet') {
-                        return (
-                          <div key={idx} className="flex gap-2.5 pl-2">
-                            <span className="opacity-50 shrink-0">&bull;</span>
-                            <p className="flex-1 min-w-0">
-                              {renderInlineSpans(block.spans, (u) => navigateTabTo(activeTab.id, u))}
-                            </p>
-                          </div>
-                        );
-                      }
-                      if (block.type === 'code') {
-                        return (
-                          <pre
-                            key={idx}
-                            className="p-3.5 rounded-xl bg-slate-900 text-slate-100 font-mono text-xs overflow-x-auto"
-                          >
-                            <code>{block.text}</code>
-                          </pre>
-                        );
-                      }
-                      if (block.type === 'hr') {
-                        return <hr key={idx} className="border-slate-400/20 my-4" />;
-                      }
-                      return (
-                        <p key={idx} className="break-words">
-                          {renderInlineSpans(block.spans, (u) => navigateTabTo(activeTab.id, u))}
-                        </p>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* DIRECT EMBED IFRAME VIEW */}
-        {!showTabSwitcher && isHttp && activeTab.mode === 'embed' && urlAnalysis && (
-          <div className="flex-1 flex flex-col min-h-0 relative bg-white dark:bg-slate-950">
-            {iframeStalled && (
-              <div className="shrink-0 px-3 py-2 bg-amber-500/15 border-b border-amber-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-medium">
-                  Halaman kosong atau lambat dimuat? Beralih ke Mode Baca agar tetap terbuka di sini.
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchMode('reader')}
-                    className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold text-[11px] cursor-pointer whitespace-nowrap"
-                  >
-                    Mode Baca
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenExternal(activeTab.url)}
-                    className="px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white font-semibold text-[11px] cursor-pointer whitespace-nowrap"
-                  >
-                    Tab Luar
-                  </button>
-                </div>
-              </div>
-            )}
-
+        {/* FULL CHROME-LIKE WEBPAGE VIEW (loads real websites via /api/browse proxy with opaque-origin isolation) */}
+        {!showTabSwitcher && isHttp && activeTab.mode === 'web' && isValidHttpUrl(activeTab.loadUrl) && (
+          <div className="flex-1 flex flex-col min-h-0 relative bg-white">
             <iframe
-              key={`${activeTab.id}-${urlAnalysis.embedUrl}-${iframeReloadTick}`}
-              src={urlAnalysis.embedUrl}
+              key={`${activeTab.id}-${activeTab.loadUrl}-${iframeReloadTick}`}
+              src={buildWebProxyUrl(activeTab.loadUrl)}
               title={activeTab.title}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-presentation"
+              sandbox="allow-scripts allow-forms allow-popups allow-presentation allow-downloads"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
               allowFullScreen
-              referrerPolicy="strict-origin-when-cross-origin"
-              onLoad={() => {
-                setIframeLoading(false);
-                setIframeStalled(false);
-              }}
-              onError={() => {
-                setIframeLoading(false);
-                setIframeStalled(true);
-              }}
+              onLoad={() => setIframeLoading(false)}
+              onError={() => setIframeLoading(false)}
               className="flex-1 w-full h-full border-0 bg-white"
             />
           </div>
         )}
       </main>
 
-      {/* Mobile Thumb-Zone Bottom Navigation Bar (hidden on md+ since controls are in top bar) */}
+      {/* Chrome Mobile Bottom Bar */}
       <nav
         className="md:hidden shrink-0 h-14 pb-safe jelly-bar border-t border-slate-400/15 grid grid-cols-5 items-center px-1"
         aria-label="Navigasi Browser LYinqbo"
@@ -1889,7 +1452,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
           onClick={() => {
             if (!handleGoBack()) onClose();
           }}
-          className="h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+          className="h-full flex items-center justify-center cursor-pointer"
           aria-label="Kembali"
         >
           <i className="fa-solid fa-chevron-left text-sm"></i>
@@ -1898,7 +1461,7 @@ export const LyinqboBrowser: React.FC<Props> = ({
           type="button"
           disabled={!canGoForward}
           onClick={handleGoForward}
-          className="h-full flex flex-col items-center justify-center gap-0.5 disabled:opacity-30 cursor-pointer"
+          className="h-full flex items-center justify-center disabled:opacity-30 cursor-pointer"
           aria-label="Maju"
         >
           <i className="fa-solid fa-chevron-right text-sm"></i>
@@ -1906,28 +1469,28 @@ export const LyinqboBrowser: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => navigateTabTo(activeTab.id, LYINQBO_HOME_URL)}
-          className="h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+          className="h-full flex items-center justify-center cursor-pointer"
           aria-label="Beranda"
         >
           <i className={`fa-solid fa-house text-sm ${isHome ? 'text-blue-600' : ''}`}></i>
         </button>
         <button
           type="button"
-          onClick={handleShareCurrent}
-          disabled={!isHttp}
-          className="h-full flex flex-col items-center justify-center gap-0.5 disabled:opacity-30 cursor-pointer"
-          aria-label={hasActiveChat ? 'Kirim tautan ke chat' : 'Salin tautan'}
+          onClick={handleReload}
+          disabled={isHome}
+          className="h-full flex items-center justify-center disabled:opacity-30 cursor-pointer"
+          aria-label="Muat Ulang"
         >
-          <i className={`fa-solid ${hasActiveChat ? 'fa-paper-plane' : 'fa-share-nodes'} text-sm`}></i>
+          <i className={`fa-solid fa-rotate-right text-sm ${isAnyLoading ? 'animate-spin' : ''}`}></i>
         </button>
         <button
           type="button"
-          onClick={() => handleOpenExternal(activeTab.url)}
+          onClick={handleShareCurrent}
           disabled={!isHttp}
-          className="h-full flex flex-col items-center justify-center gap-0.5 disabled:opacity-30 cursor-pointer"
-          aria-label="Buka di Browser Resmi"
+          className="h-full flex items-center justify-center disabled:opacity-30 cursor-pointer"
+          aria-label={hasActiveChat ? 'Kirim tautan ke chat' : 'Salin tautan'}
         >
-          <i className="fa-solid fa-arrow-up-right-from-square text-sm"></i>
+          <i className={`fa-solid ${hasActiveChat ? 'fa-paper-plane' : 'fa-share-nodes'} text-sm`}></i>
         </button>
       </nav>
     </div>

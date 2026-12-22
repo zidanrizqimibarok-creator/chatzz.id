@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 
-export type LyinqboViewMode = 'embed' | 'reader' | 'youtube' | 'external';
+export type LyinqboViewMode = 'web' | 'youtube';
 
 export interface YouTubeVideoItem {
   id: string;
@@ -37,29 +37,6 @@ export interface LyinqboSearchResult {
   thumbnail?: string;
 }
 
-export type InlineSpan =
-  | { type: 'text'; text: string }
-  | { type: 'bold'; text: string }
-  | { type: 'code'; text: string }
-  | { type: 'link'; text: string; url: string };
-
-export type ReaderBlock =
-  | { type: 'h1' | 'h2' | 'h3'; spans: InlineSpan[] }
-  | { type: 'p' | 'quote' | 'bullet'; spans: InlineSpan[] }
-  | { type: 'code'; text: string }
-  | { type: 'hr' };
-
-export interface ReaderArticle {
-  title: string;
-  sourceUrl: string;
-  siteName: string;
-  publishedTime?: string;
-  excerpt?: string;
-  thumbnail?: string;
-  blocks: ReaderBlock[];
-  via: 'wikipedia-api' | 'jina-reader';
-}
-
 export type ResolvedOmnibar =
   | { kind: 'empty' }
   | { kind: 'blocked'; reason: string }
@@ -69,20 +46,12 @@ export type ResolvedOmnibar =
 export interface UrlAnalysis {
   safeUrl: string;
   hostname: string;
-  embedUrl: string;
   isYouTubeSite: boolean;
-  isYouTubeEmbed: boolean;
   youtubeVideoId?: string;
   youtubeSearchQuery?: string;
   detectedSearchQuery?: string;
   isSearchEngineHome?: boolean;
-  isWikipedia: boolean;
-  wikipediaLang?: string;
-  wikipediaTitle?: string;
-  isLikelyFrameBlocked: boolean;
-  isAppHeavyExternal: boolean;
   recommendedMode: LyinqboViewMode;
-  reason?: string;
 }
 
 export const LYINQBO_BOOKMARKS_KEY = 'lyinqbo_bookmarks_v1';
@@ -94,98 +63,13 @@ export const MAX_TABS = 8;
 
 const DANGEROUS_SCHEMES = /^(javascript|data|vbscript|file|blob|chrome|chrome-extension|intent|market):/i;
 
-// Official sites known to send X-Frame-Options: DENY/SAMEORIGIN or CSP frame-ancestors 'none'
-const FRAME_BLOCKED_DOMAINS = [
-  'google.com',
-  'google.co.id',
-  'youtube.com',
-  'm.youtube.com',
-  'youtu.be',
-  'github.com',
-  'gitlab.com',
-  'reddit.com',
-  'kompas.com',
-  'detik.com',
-  'tribunnews.com',
-  'cnnindonesia.com',
-  'tempo.co',
-  'liputan6.com',
-  'cnbcindonesia.com',
-  'medium.com',
-  'stackoverflow.com',
-  'bbc.com',
-  'bbc.co.uk',
-  'nytimes.com',
-  'theverge.com',
-  'techcrunch.com',
-  'wikipedia.org',
-  'apple.com',
-  'microsoft.com',
-  'openai.com',
-  'bing.com',
-  'yahoo.com',
-  'duckduckgo.com',
-  'quora.com',
-  'amazon.com',
-  'npmjs.com',
-  'vercel.com',
-  'supabase.com',
-  'cloudflare.com',
-  'mozilla.org',
-  'developer.mozilla.org',
-];
-
-// Heavy authenticated/media SPAs where Reader Mode cannot preserve login/interactions — prefer Tab Sistem
-const APP_HEAVY_EXTERNAL_DOMAINS = [
-  'instagram.com',
-  'facebook.com',
-  'm.facebook.com',
-  'fb.com',
-  'x.com',
-  'twitter.com',
-  'tiktok.com',
-  'netflix.com',
-  'spotify.com',
-  'open.spotify.com',
-  'tokopedia.com',
-  'shopee.co.id',
-  'shopee.com',
-  'bukalapak.com',
-  'blibli.com',
-  'lazada.co.id',
-  'discord.com',
-  'web.whatsapp.com',
-  'whatsapp.com',
-  'web.telegram.org',
-  't.me',
-  'linkedin.com',
-  'pinterest.com',
-  'threads.net',
-  'notion.so',
-  'figma.com',
-  'canva.com',
-  'mail.google.com',
-  'drive.google.com',
-  'docs.google.com',
-  'play.google.com',
-  'accounts.google.com',
-];
-
 export const DEFAULT_BOOKMARKS: LyinqboBookmark[] = [
   {
-    id: 'bm-wiki',
-    title: 'Wikipedia',
-    url: 'https://id.wikipedia.org/wiki/Halaman_Utama',
-    accent: '#1E293B',
-    monogram: 'W',
-    isDefault: true,
-  },
-  {
-    id: 'bm-ddg',
-    title: 'DuckDuckGo',
-    url: 'https://duckduckgo.com',
-    accent: '#DE5833',
-    monogram: 'D',
+    id: 'bm-google',
+    title: 'Google',
+    url: 'https://www.google.com',
+    accent: '#2563EB',
+    monogram: 'G',
     isDefault: true,
   },
   {
@@ -197,11 +81,11 @@ export const DEFAULT_BOOKMARKS: LyinqboBookmark[] = [
     isDefault: true,
   },
   {
-    id: 'bm-gh',
-    title: 'GitHub',
-    url: 'https://github.com',
-    accent: '#0F172A',
-    monogram: 'GH',
+    id: 'bm-detik',
+    title: 'Detik',
+    url: 'https://www.detik.com',
+    accent: '#1D4ED8',
+    monogram: 'DT',
     isDefault: true,
   },
   {
@@ -213,11 +97,19 @@ export const DEFAULT_BOOKMARKS: LyinqboBookmark[] = [
     isDefault: true,
   },
   {
-    id: 'bm-detik',
-    title: 'Detik',
-    url: 'https://www.detik.com',
-    accent: '#1D4ED8',
-    monogram: 'DT',
+    id: 'bm-wiki',
+    title: 'Wikipedia',
+    url: 'https://id.wikipedia.org/wiki/Halaman_Utama',
+    accent: '#1E293B',
+    monogram: 'W',
+    isDefault: true,
+  },
+  {
+    id: 'bm-gh',
+    title: 'GitHub',
+    url: 'https://github.com',
+    accent: '#0F172A',
+    monogram: 'GH',
     isDefault: true,
   },
   {
@@ -273,7 +165,6 @@ export function isPrivateOrLocalHost(hostname: string): boolean {
   if (h === 'localhost' || h === '0.0.0.0' || h === '::1' || h.endsWith('.local') || h.endsWith('.localhost')) {
     return true;
   }
-  // IPv4 private / loopback / link-local
   const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (m) {
     const [a, b] = [Number(m[1]), Number(m[2])];
@@ -310,7 +201,6 @@ export function resolveOmnibarInput(rawInput: string): ResolvedOmnibar {
     return q.trim() ? { kind: 'search', query: q.trim(), url: makeSearchUrl(q) } : { kind: 'empty' };
   }
 
-  // Explicitly block unsafe URI schemes
   if (DANGEROUS_SCHEMES.test(trimmed)) {
     return {
       kind: 'blocked',
@@ -318,7 +208,6 @@ export function resolveOmnibarInput(rawInput: string): ResolvedOmnibar {
     };
   }
 
-  // Direct http/https URL
   if (/^https?:\/\//i.test(trimmed)) {
     try {
       const u = new URL(trimmed);
@@ -331,7 +220,6 @@ export function resolveOmnibarInput(rawInput: string): ResolvedOmnibar {
     }
   }
 
-  // Detect domain-like input (no spaces, contains a dot + valid TLD >= 2 chars, e.g. kompas.com, docs.rs/book)
   const looksLikeDomain =
     !/\s/.test(trimmed) &&
     /^[a-z0-9-]+(\.[a-z0-9-]+)+([/:?#].*)?$/i.test(trimmed) &&
@@ -347,7 +235,6 @@ export function resolveOmnibarInput(rawInput: string): ResolvedOmnibar {
     } catch {}
   }
 
-  // Fallback: treat input as a live search query
   return { kind: 'search', query: trimmed, url: makeSearchUrl(trimmed) };
 }
 
@@ -357,11 +244,6 @@ export function extractHostname(url: string): string {
   } catch {
     return url;
   }
-}
-
-export function matchesDomainList(hostname: string, list: string[]): boolean {
-  const h = hostname.toLowerCase().replace(/^www\./, '');
-  return list.some((d) => h === d || h.endsWith(`.${d}`));
 }
 
 export function isYouTubeHostname(hostname: string): boolean {
@@ -425,66 +307,20 @@ export function extractSearchEngineQuery(url: string): string | undefined {
   return undefined;
 }
 
-export function parseWikipediaUrl(url: string): { lang: string; title: string } | null {
-  try {
-    const u = new URL(url);
-    const m = u.hostname.toLowerCase().match(/^([a-z]{2,3})(?:\.m)?\.wikipedia\.org$/);
-    if (!m) return null;
-    const wikiMatch = u.pathname.match(/^\/wiki\/(.+)$/);
-    if (!wikiMatch) return null;
-    return {
-      lang: m[1],
-      title: decodeURIComponent(wikiMatch[1].replace(/#.*$/, '')),
-    };
-  } catch {
-    return null;
-  }
-}
-
 export function analyzeTargetUrl(rawUrl: string): UrlAnalysis {
   const safeUrl = isValidHttpUrl(rawUrl) ? rawUrl : '';
   const hostname = safeUrl ? extractHostname(safeUrl) : '';
 
-  // 1. Any YouTube URL (homepage, watch, shorts, live, search) opens directly in LYinqbo YouTube Hub!
   if (hostname && isYouTubeHostname(hostname)) {
     const ytId = extractYouTubeVideoId(safeUrl);
     const ytQuery = extractYouTubeSearchQuery(safeUrl);
     return {
       safeUrl,
       hostname,
-      embedUrl: ytId
-        ? `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1`
-        : safeUrl,
       isYouTubeSite: true,
-      isYouTubeEmbed: Boolean(ytId),
       youtubeVideoId: ytId || undefined,
       youtubeSearchQuery: ytQuery,
-      isWikipedia: false,
-      isLikelyFrameBlocked: false,
-      isAppHeavyExternal: false,
       recommendedMode: 'youtube',
-      reason: ytId
-        ? 'Memutar video YouTube langsung di dalam browser LYinqbo.'
-        : 'Jelajahi dan putar video YouTube langsung di dalam LYinqbo.',
-    };
-  }
-
-  // 2. Wikipedia articles use official CORS-open Wikimedia REST API for crisp Reader Mode
-  const wiki = safeUrl ? parseWikipediaUrl(safeUrl) : null;
-  if (wiki) {
-    return {
-      safeUrl,
-      hostname,
-      embedUrl: safeUrl,
-      isYouTubeSite: false,
-      isYouTubeEmbed: false,
-      isWikipedia: true,
-      wikipediaLang: wiki.lang,
-      wikipediaTitle: wiki.title,
-      isLikelyFrameBlocked: false,
-      isAppHeavyExternal: false,
-      recommendedMode: 'reader',
-      reason: 'Artikel Wikipedia dibuka cepat lewat Mode Pembaca resmi.',
     };
   }
 
@@ -499,334 +335,26 @@ export function analyzeTargetUrl(rawUrl: string): UrlAnalysis {
     }
   } catch {}
 
-  const isAppHeavy = Boolean(hostname && matchesDomainList(hostname, APP_HEAVY_EXTERNAL_DOMAINS));
-  const isFrameBlocked = Boolean(
-    isAppHeavy || (hostname && matchesDomainList(hostname, FRAME_BLOCKED_DOMAINS))
-  );
-
-  // 3. On Web, frame-blocked sites default to Reader Mode (never a dead-end external blocker screen)
-  if (isFrameBlocked) {
-    return {
-      safeUrl,
-      hostname,
-      embedUrl: safeUrl,
-      isYouTubeSite: false,
-      isYouTubeEmbed: false,
-      detectedSearchQuery,
-      isSearchEngineHome,
-      isWikipedia: false,
-      isLikelyFrameBlocked: true,
-      isAppHeavyExternal: isAppHeavy,
-      recommendedMode: 'reader',
-      reason: `${hostname} dibuka lewat Mode Pembaca LYinqbo agar tetap di dalam aplikasi.`,
-    };
-  }
-
-  // 4. OpenStreetMap & standard embed-friendly sites -> Direct Embed
   return {
     safeUrl,
     hostname,
-    embedUrl: safeUrl,
     isYouTubeSite: false,
-    isYouTubeEmbed: false,
     detectedSearchQuery,
     isSearchEngineHome,
-    isWikipedia: false,
-    isLikelyFrameBlocked: false,
-    isAppHeavyExternal: false,
-    recommendedMode: 'embed',
+    recommendedMode: 'web',
   };
 }
 
-const READER_NOISE_LINES = new Set([
-  'skip to content',
-  'navigation menu',
-  'toggle navigation',
-  'menu',
-  'login',
-  'log in',
-  'sign in',
-  'sign up',
-  'daftar',
-  'masuk',
-  'search',
-  'cari',
-  '*',
-  '•',
-  '|',
-  '/',
-]);
-
-// Pre-clean noisy real-world markdown (e.g. [![Image 2](blob:...)](https://...) and [](javascript:void(0)))
-function cleanMarkdownLine(raw: string): string {
-  let line = raw;
-  // Unwrap image-inside-link: [![Image 2: Foo](url1)](url2) -> keep only non-generic label if real link
-  line = line.replace(
-    /\[!\[([^\]]*)\]\([^)]*\)\]\((https?:\/\/[^\s)]+)\)/g,
-    (_m, alt: string, href: string) => {
-      const cleanAlt = String(alt || '').replace(/^Image\s+\d+\s*:?\s*/i, '').trim();
-      if (!cleanAlt || cleanAlt.length < 3 || /^icon\b|^logo\b|^favicon\b/i.test(cleanAlt)) {
-        return '';
-      }
-      return `[${cleanAlt}](${href})`;
+// On Web, load external websites through our first-party Express /api/browse proxy
+// so sites with X-Frame-Options / CSP load cleanly like a real Chrome tab.
+export function buildWebProxyUrl(targetUrl: string): string {
+  try {
+    const u = new URL(targetUrl);
+    if (u.hostname.endsWith('openstreetmap.org') && u.pathname.includes('/export/embed.html')) {
+      return targetUrl;
     }
-  );
-  // Remove standalone markdown images (including blob: URLs)
-  line = line.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
-  // Remove empty markdown links: [](...)
-  line = line.replace(/\[\s*\]\([^)]*\)/g, '');
-  // Remove javascript:/data:/blob: markdown links while keeping visible text
-  line = line.replace(/\[([^\]]+)\]\((?:javascript|data|vbscript|blob):[^)]*\)/gi, '$1');
-  // Remove raw leftover blob:http://... tokens
-  line = line.replace(/blob:https?:\/\/[^\s)]+/gi, '');
-  // Collapse excess whitespace
-  return line.replace(/[ \t]{2,}/g, ' ').trim();
-}
-
-// Safe inline markdown tokenizer (bold, inline code, links) — zero HTML injection
-export function parseInlineSpans(line: string): InlineSpan[] {
-  const cleanedLine = cleanMarkdownLine(line);
-  if (!cleanedLine) return [];
-  const spans: InlineSpan[] = [];
-  const regex = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|(https?:\/\/[^\s<>)\]]+))/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(cleanedLine)) !== null) {
-    if (match.index > lastIndex) {
-      spans.push({ type: 'text', text: cleanedLine.slice(lastIndex, match.index) });
-    }
-    if (match[2] && match[3] && isValidHttpUrl(match[3]) && !isPrivateOrLocalHost(extractHostname(match[3]))) {
-      const label = match[2].replace(/^Image\s+\d+\s*:?\s*/i, '').trim();
-      if (label) {
-        spans.push({ type: 'link', text: label, url: match[3] });
-      }
-    } else if (match[4]) {
-      spans.push({ type: 'code', text: match[4] });
-    } else if (match[5]) {
-      spans.push({ type: 'bold', text: match[5] });
-    } else if (match[6] && isValidHttpUrl(match[6]) && !isPrivateOrLocalHost(extractHostname(match[6]))) {
-      const cleaned = match[6].replace(/[.,;:!?]+$/, '');
-      const trailing = match[6].slice(cleaned.length);
-      spans.push({ type: 'link', text: cleaned, url: cleaned });
-      if (trailing) spans.push({ type: 'text', text: trailing });
-    } else if (match[2]) {
-      spans.push({ type: 'text', text: match[2] });
-    }
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (lastIndex < cleanedLine.length) {
-    spans.push({ type: 'text', text: cleanedLine.slice(lastIndex) });
-  }
-  return spans;
-}
-
-export function parseReaderMarkdown(
-  rawMarkdown: string,
-  fallbackUrl: string
-): Omit<ReaderArticle, 'via'> {
-  const lines = rawMarkdown.replace(/\r\n/g, '\n').split('\n');
-  let title = '';
-  let sourceUrl = fallbackUrl;
-  let publishedTime: string | undefined;
-  let bodyStart = 0;
-
-  // Strip Jina Reader header metadata lines cleanly
-  for (let i = 0; i < Math.min(lines.length, 15); i++) {
-    const l = lines[i].trim();
-    if (l.startsWith('Title:')) {
-      title = l.slice('Title:'.length).trim();
-      bodyStart = i + 1;
-    } else if (l.startsWith('URL Source:')) {
-      const src = l.slice('URL Source:'.length).trim();
-      if (isValidHttpUrl(src)) sourceUrl = src;
-      bodyStart = i + 1;
-    } else if (l.startsWith('Published Time:')) {
-      publishedTime = l.slice('Published Time:'.length).trim();
-      bodyStart = i + 1;
-    } else if (l === 'Markdown Content:') {
-      bodyStart = i + 1;
-      break;
-    }
-  }
-
-  const blocks: ReaderBlock[] = [];
-  let inCode = false;
-  let codeLines: string[] = [];
-
-  for (let i = bodyStart; i < lines.length; i++) {
-    const raw = lines[i];
-    const trimmed = raw.trim();
-
-    if (trimmed.startsWith('```')) {
-      if (inCode) {
-        blocks.push({ type: 'code', text: codeLines.join('\n') });
-        codeLines = [];
-        inCode = false;
-      } else {
-        inCode = true;
-      }
-      continue;
-    }
-    if (inCode) {
-      codeLines.push(raw);
-      continue;
-    }
-
-    if (!trimmed) continue;
-    if (/^=+$/.test(trimmed) || /^--+$/.test(trimmed)) continue;
-
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-      if (blocks.length > 0 && blocks[blocks.length - 1].type !== 'hr') {
-        blocks.push({ type: 'hr' });
-      }
-      continue;
-    }
-
-    const pushIfMeaningful = (type: 'h1' | 'h2' | 'h3' | 'p' | 'quote' | 'bullet', content: string) => {
-      const spans = parseInlineSpans(content);
-      if (spans.length === 0) return;
-      const plain = spans.map((s) => s.text).join('').trim();
-      if (!plain || READER_NOISE_LINES.has(plain.toLowerCase())) return;
-      if (/^[()[\]{}.,;:!?\-_*•|/\\]+$/.test(plain)) return;
-      if (type === 'h1' && !title) title = plain;
-      blocks.push({ type, spans });
-    };
-
-    if (trimmed.startsWith('### ')) {
-      pushIfMeaningful('h3', trimmed.slice(4).trim());
-    } else if (trimmed.startsWith('## ')) {
-      pushIfMeaningful('h2', trimmed.slice(3).trim());
-    } else if (trimmed.startsWith('# ')) {
-      pushIfMeaningful('h1', trimmed.slice(2).trim());
-    } else if (trimmed.startsWith('> ')) {
-      pushIfMeaningful('quote', trimmed.slice(2).trim());
-    } else if (/^[-*+]\s+/.test(trimmed)) {
-      pushIfMeaningful('bullet', trimmed.replace(/^[-*+]\s+/, ''));
-    } else {
-      pushIfMeaningful('p', trimmed);
-    }
-
-    if (blocks.length >= 220) break;
-  }
-
-  if (inCode && codeLines.length > 0) {
-    blocks.push({ type: 'code', text: codeLines.join('\n') });
-  }
-
-  return {
-    title: title || extractHostname(sourceUrl),
-    sourceUrl,
-    siteName: extractHostname(sourceUrl),
-    publishedTime,
-    blocks,
-  };
-}
-
-export async function fetchReaderArticle(
-  url: string,
-  signal?: AbortSignal
-): Promise<ReaderArticle> {
-  if (!isValidHttpUrl(url)) {
-    throw new Error('Alamat situs tidak valid.');
-  }
-  const hostname = extractHostname(url);
-  if (isPrivateOrLocalHost(hostname)) {
-    throw new Error('Mode Pembaca tidak dapat mengakses alamat lokal atau jaringan internal.');
-  }
-
-  // Path A: Native Wikimedia CORS REST API for Wikipedia articles (super fast & reliable!)
-  const wiki = parseWikipediaUrl(url);
-  if (wiki) {
-    const summaryUrl = `https://${wiki.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wiki.title)}`;
-    const extractUrl = `https://${wiki.lang}.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=wiki&format=json&origin=*&titles=${encodeURIComponent(wiki.title)}`;
-
-    const [summaryRes, extractRes] = await Promise.allSettled([
-      fetch(summaryUrl, { signal }),
-      fetch(extractUrl, { signal }),
-    ]);
-
-    let title = wiki.title.replace(/_/g, ' ');
-    let thumbnail: string | undefined;
-    let excerpt: string | undefined;
-    const blocks: ReaderBlock[] = [];
-
-    if (summaryRes.status === 'fulfilled' && summaryRes.value.ok) {
-      const sData = await summaryRes.value.json();
-      if (sData?.title) title = sData.title;
-      if (sData?.thumbnail?.source && isValidHttpUrl(sData.thumbnail.source)) {
-        thumbnail = sData.thumbnail.source;
-      }
-      if (sData?.extract) excerpt = String(sData.extract);
-    }
-
-    if (extractRes.status === 'fulfilled' && extractRes.value.ok) {
-      const eData = await extractRes.value.json();
-      const pages = eData?.query?.pages;
-      const firstPage = pages ? (Object.values(pages)[0] as any) : null;
-      const fullText = String(firstPage?.extract || '');
-      if (fullText.trim()) {
-        for (const rawLine of fullText.split('\n')) {
-          const line = rawLine.trim();
-          if (!line) continue;
-          const h3 = line.match(/^===\s*(.+?)\s*===$/);
-          const h2 = line.match(/^==\s*(.+?)\s*==$/);
-          if (h3) {
-            blocks.push({ type: 'h3', spans: [{ type: 'text', text: h3[1] }] });
-          } else if (h2) {
-            blocks.push({ type: 'h2', spans: [{ type: 'text', text: h2[1] }] });
-          } else {
-            blocks.push({ type: 'p', spans: parseInlineSpans(line) });
-          }
-          if (blocks.length >= 180) break;
-        }
-      }
-    }
-
-    if (blocks.length === 0 && excerpt) {
-      blocks.push({ type: 'p', spans: [{ type: 'text', text: excerpt }] });
-    }
-
-    if (blocks.length > 0) {
-      return {
-        title,
-        sourceUrl: url,
-        siteName: `${wiki.lang.toUpperCase()} Wikipedia`,
-        excerpt,
-        thumbnail,
-        blocks,
-        via: 'wikipedia-api',
-      };
-    }
-  }
-
-  // Path B: Public CORS-enabled Jina Reader API for news/docs/official websites that block iframes
-  const readerEndpoint = `https://r.jina.ai/${url}`;
-  const res = await fetch(readerEndpoint, {
-    method: 'GET',
-    headers: { Accept: 'text/plain' },
-    signal,
-  });
-
-  if (!res.ok) {
-    throw new Error(`Halaman menolak pembacaan otomatis (kode ${res.status}). Silakan buka di Tab Sistem.`);
-  }
-
-  const text = await res.text();
-  if (!text || text.trim().length < 40) {
-    throw new Error('Konten halaman terlalu singkat atau dilindungi login. Gunakan Tab Sistem.');
-  }
-
-  const parsed = parseReaderMarkdown(text, url);
-  if (parsed.blocks.length === 0) {
-    throw new Error('Halaman tidak memiliki teks terbaca. Gunakan Tab Sistem untuk tampilan penuh.');
-  }
-
-  return {
-    ...parsed,
-    via: 'jina-reader',
-  };
+  } catch {}
+  return `/api/browse?url=${encodeURIComponent(targetUrl)}`;
 }
 
 function unwrapDuckDuckGoRedirect(rawUrl: string): string {
@@ -835,7 +363,6 @@ function unwrapDuckDuckGoRedirect(rawUrl: string): string {
     if (u.hostname.endsWith('duckduckgo.com') && u.searchParams.has('uddg')) {
       const inner = u.searchParams.get('uddg') || '';
       if (isValidHttpUrl(inner)) {
-        // Normalize uppercase DuckDuckGo /WATCH/ path back to canonical watch?v=
         return inner.replace(
           /^(https?:\/\/(?:www\.|m\.)?youtube\.com)\/watch\/([A-Za-z0-9_-]{11})/i,
           '$1/watch?v=$2'
@@ -853,7 +380,6 @@ export function parseDuckDuckGoMarkdownResults(markdown: string): LyinqboSearchR
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    // Jina DDG format: ## [Title](https://duckduckgo.com/l/?uddg=...)
     const headingMatch = line.match(/^##\s+\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/);
     if (!headingMatch) continue;
 
@@ -864,13 +390,16 @@ export function parseDuckDuckGoMarkdownResults(markdown: string): LyinqboSearchR
     if (host.includes('duckduckgo.com') || isPrivateOrLocalHost(host)) continue;
     if (seen.has(targetUrl)) continue;
 
-    // Collect snippet text from subsequent lines until next heading
     let snippet = '';
     for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
       const nextLine = lines[j].trim();
       if (!nextLine) continue;
       if (nextLine.startsWith('## ')) break;
-      const cleaned = cleanMarkdownLine(nextLine).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*/g, '').trim();
+      const cleaned = nextLine
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/\*\*/g, '')
+        .trim();
       if (
         cleaned &&
         !cleaned.startsWith(host) &&
@@ -911,7 +440,11 @@ export async function searchLyinqbo(
     results.push(item);
   };
 
-  const ddgHtmlJinaUrl = `https://r.jina.ai/https://html.duckduckgo.com/html/?q=${encodeURIComponent(clean)}`;
+  // Primary Web search via our first-party Express endpoint when running on Web
+  const serverSearchPromise = !Capacitor.isNativePlatform()
+    ? fetch(`/api/search?q=${encodeURIComponent(clean)}`, { signal })
+    : Promise.reject(new Error('native'));
+
   const wikiIdUrl = `https://id.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
     clean
   )}&srlimit=4&utf8=1&format=json&origin=*`;
@@ -922,12 +455,42 @@ export async function searchLyinqbo(
     clean
   )}&format=json&no_html=1&skip_disambig=1`;
 
-  const [ddgWebRes, ddgInstantRes, wikiIdRes, wikiEnRes] = await Promise.allSettled([
-    fetch(ddgHtmlJinaUrl, { headers: { Accept: 'text/plain' }, signal }),
+  const [serverRes, ddgInstantRes, wikiIdRes, wikiEnRes] = await Promise.allSettled([
+    serverSearchPromise,
     fetch(ddgInstantUrl, { signal }),
     fetch(wikiIdUrl, { signal }),
     fetch(wikiEnUrl, { signal }),
   ]);
+
+  if (serverRes.status === 'fulfilled' && serverRes.value.ok) {
+    try {
+      const data = await serverRes.value.json();
+      if (Array.isArray(data?.results)) {
+        for (const r of data.results) {
+          pushUnique({
+            title: String(r.title || ''),
+            snippet: String(r.snippet || ''),
+            url: String(r.url || ''),
+            source: String(r.source || ''),
+          });
+        }
+      }
+    } catch {}
+  }
+
+  // Fallback to Jina DDG markdown if native or server search returned nothing
+  if (results.length === 0) {
+    try {
+      const ddgHtmlJinaUrl = `https://r.jina.ai/https://html.duckduckgo.com/html/?q=${encodeURIComponent(clean)}`;
+      const fallbackRes = await fetch(ddgHtmlJinaUrl, { headers: { Accept: 'text/plain' }, signal });
+      if (fallbackRes.ok) {
+        const md = await fallbackRes.text();
+        for (const hit of parseDuckDuckGoMarkdownResults(md)) {
+          pushUnique(hit);
+        }
+      }
+    } catch {}
+  }
 
   if (ddgInstantRes.status === 'fulfilled' && ddgInstantRes.value.ok) {
     try {
@@ -939,16 +502,6 @@ export async function searchLyinqbo(
           url: String(ddg.AbstractURL),
           source: ddg.AbstractSource || extractHostname(String(ddg.AbstractURL)),
         });
-      }
-    } catch {}
-  }
-
-  if (ddgWebRes.status === 'fulfilled' && ddgWebRes.value.ok) {
-    try {
-      const md = await ddgWebRes.value.text();
-      const webHits = parseDuckDuckGoMarkdownResults(md);
-      for (const hit of webHits) {
-        pushUnique(hit);
       }
     } catch {}
   }
@@ -1000,6 +553,19 @@ export async function searchYouTubeVideos(
   signal?: AbortSignal
 ): Promise<YouTubeVideoItem[]> {
   const clean = query.trim() || 'musik indonesia populer';
+
+  if (!Capacitor.isNativePlatform()) {
+    try {
+      const serverRes = await fetch(`/api/yt-search?q=${encodeURIComponent(clean)}`, { signal });
+      if (serverRes.ok) {
+        const data = await serverRes.json();
+        if (Array.isArray(data?.videos) && data.videos.length > 0) {
+          return data.videos;
+        }
+      }
+    } catch {}
+  }
+
   const ddgUrl = `https://r.jina.ai/https://html.duckduckgo.com/html/?q=${encodeURIComponent(
     `${clean} site:youtube.com`
   )}`;
@@ -1021,9 +587,7 @@ export async function searchYouTubeVideos(
     const vid = extractYouTubeVideoId(item.url);
     if (!vid || seenIds.has(vid)) continue;
     seenIds.add(vid);
-    const cleanTitle = item.title
-      .replace(/\s*-\s*YouTube\s*$/i, '')
-      .trim();
+    const cleanTitle = item.title.replace(/\s*-\s*YouTube\s*$/i, '').trim();
     videos.push({
       id: vid,
       title: cleanTitle && cleanTitle.toLowerCase() !== 'youtube' ? cleanTitle : `Video YouTube (${vid})`,
@@ -1035,7 +599,6 @@ export async function searchYouTubeVideos(
     if (videos.length >= 10) break;
   }
 
-  // Enrich generic or partial titles via CORS-open noembed.com in parallel (fast)
   await Promise.allSettled(
     videos.slice(0, 8).map(async (v) => {
       try {
@@ -1129,8 +692,6 @@ export function pushHistoryItem(
   return next;
 }
 
-// Opens official websites in native Android Chrome Custom Tabs (Capacitor Browser)
-// or via a safe temporary anchor on Web (never using window.open)
 export async function openInSystemBrowser(url: string): Promise<boolean> {
   if (!isValidHttpUrl(url)) return false;
   try {
@@ -1142,9 +703,7 @@ export async function openInSystemBrowser(url: string): Promise<boolean> {
       });
       return true;
     }
-  } catch {
-    // Fall through to anchor click
-  }
+  } catch {}
   try {
     const a = document.createElement('a');
     a.href = url;
